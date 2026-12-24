@@ -263,16 +263,22 @@ export function renderPage(
     <html lang={lang} dir={direction}>
       <Head {...componentData} />
       <body data-slug={slug}>
+        {header.length > 0 && (
+          <div class="site-topbar">
+            <div class="site-topbar-inner">
+              <Header {...componentData}>
+                {header.map((HeaderComponent) => (
+                  <HeaderComponent {...componentData} />
+                ))}
+              </Header>
+            </div>
+          </div>
+        )}
         <div id="quartz-root" class="page">
           <Body {...componentData}>
-            {LeftComponent}
+            {left.length > 0 && LeftComponent}
             <div class="center">
               <div class="page-header">
-                <Header {...componentData}>
-                  {header.map((HeaderComponent) => (
-                    <HeaderComponent {...componentData} />
-                  ))}
-                </Header>
                 <div class="popover-hint">
                   {beforeBody.map((BodyComponent) => (
                     <BodyComponent {...componentData} />
@@ -287,7 +293,7 @@ export function renderPage(
                 ))}
               </div>
             </div>
-            {RightComponent}
+            {right.length > 0 && RightComponent}
             <Footer {...componentData} />
           </Body>
         </div>
