@@ -23,20 +23,31 @@ const config: QuartzConfig = {
       fontOrigin: "googleFonts",
       cdnCaching: true,
       typography: {
-        header: "Newsreader",
-        body: "Inter",
-        code: "JetBrains Mono",
+        header: {
+          name: "Newsreader",
+          weights: [400, 500, 600, 700],
+          includeItalic: true,
+        },
+        body: {
+          name: "Inter",
+          weights: [400, 500, 600, 700],
+          includeItalic: true,
+        },
+        code: {
+          name: "JetBrains Mono",
+          weights: [400, 500],
+        },
       },
       colors: {
         lightMode: {
           light: "#ffffff",
-          lightgray: "#eaeaea",
-          gray: "#737373",
-          darkgray: "#262626",
-          dark: "#0a0a0a",
-          secondary: "#0f172a",
+          lightgray: "#e5e7eb",
+          gray: "#6b7280",
+          darkgray: "#27272a",
+          dark: "#09090b",
+          secondary: "#18181b",
           tertiary: "#2563eb",
-          highlight: "rgba(15, 23, 42, 0.04)",
+          highlight: "#f4f4f5",
           textHighlight: "#fef08a",
         },
         darkMode: {

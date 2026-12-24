@@ -4,29 +4,16 @@ title: Hirthik Balaji
 
 # Writing, Research & Engineering Notes
 
-Welcome to my notebook on the web. Here I collect technical deep dives, research paper summaries, project write-ups, and course notes on AI, robotics, and systems engineering.
+Welcome to my notebook on the web — a curated collection of technical deep dives, research paper summaries, project write-ups, and academic notes across AI, robotics, and systems engineering.
 
----
+## Browse Collections
 
-## Explore
-
-### [[Projects/index|Projects]]
-Engineering builds, architecture notes, and benchmarks — including **Aero**, **AmritaGPT**, **Aquipulse**, **HELIOS**, and **Project Orca**.
-
-### [[Research Papers/index|Research Papers]]
-Papers, technical reports, and publication summaries across **AutoBlast**, **BCI**, **CaSC**, **Human Cyber Physical Systems**, **OOSA Stack**, **SINDy**, **SP-LoRa**, and **WhatsApp Automation**.
-
-### [[Academic Notes/index|Academic Notes]]
-Course notes and lab records covering **DBMS**, **Graph Theory**, **Mobile Robots**, **NLP**, and **ReactJS**.
-
-### [[Competitions/index|Competitions]]
-Hackathon checklists, strategies, and preparation notes including **MVA2027**.
-
-### [[Blogs & Writing/index|Blogs & Writing]]
-Long-form essays, drafts, and general reflections.
-
-### [[Personal & Notes/index|Personal & Notes]]
-Working checklists, **Code Forge** notes, portfolio references, and comparisons.
+- **[[Projects/index|Projects]]** Engineering builds, architecture notes, and benchmarks across Aero, AmritaGPT, Aquipulse, HELIOS, and Project Orca.
+- **[[Research Papers/index|Research Papers]]** Technical reports and publication summaries for AutoBlast, BCI, CaSC, CPHS, OOSA Stack, SINDy, SP-LoRa, and more.
+- **[[Academic Notes/index|Academic Notes]]** Coursework, algorithms, and lab notes covering DBMS, Graph Theory, Mobile Robots, NLP, and ReactJS.
+- **[[Competitions/index|Competitions]]** Hackathon trackers, strategies, and MVA2027 planning notes.
+- **[[Blogs & Writing/index|Blogs & Writing]]** Long-form essays, articles, and drafts.
+- **[[Personal & Notes/index|Personal & Notes]]** Working checklists, Code Forge logs, portfolio references, and comparisons.
 
 ---
 
