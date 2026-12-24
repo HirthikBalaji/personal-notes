@@ -1,0 +1,1 @@
+https://indianspacehub.com/academic-and-business-hub-for-aerospace/events/indian-space-hub-india-s-future-space-innovators-challenge-2027

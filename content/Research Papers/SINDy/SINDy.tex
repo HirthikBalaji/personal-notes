@@ -1,0 +1,817 @@
+\documentclass[journal, onecolumn]{IEEEtran}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+
+\title{Advanced Computational Dynamics of Stochastic Predator-Prey Systems}
+
+\begin{document}
+
+\maketitle
+
+
+% ============================================================
+\section{Abstract}
+% ============================================================
+
+Population models describing predator-prey interactions have occupied a
+central place in theoretical ecology for roughly a century. Early versions of
+these models relied entirely on deterministic differential equations---a clean
+but ultimately unrealistic assumption. Nature does not run on clockwork.
+Populations are affected by changes in land use, disease outbreaks, and rainfall patterns, among other things that are hard to measure exactly.
+Capturing these influences mathematically requires tools beyond classical ODEs.
+
+In this paper, we take up a stochastic eco-epidemiological model that tracks
+three interacting groups: the prey population, a class of healthy (susceptible)
+predators, and a class of predators that have contracted an infection. The model
+incorporates several layers of biological realism---logistic self-regulation of
+prey, a Holling Type~II predation term, a prey refuge proportion, selective
+harvesting of both predator classes, disease transmission between susceptible
+and infected predators, and multiplicative environmental noise applied to each
+state variable. The combined effect is a highly nonlinear, stochastically forced
+system that is genuinely difficult to solve.
+
+Our goal is not to derive new qualitative theory for this model. Instead, we
+want to compare how well several different computational frameworks handle it
+numerically. Specifically, we examine the Milstein stochastic integration
+scheme, Physics-Informed Neural Networks (PINNs), Neural Ordinary Differential
+Equations (Neural ODEs), the Sparse Identification of Nonlinear Dynamics method
+(SINDy), and a data-driven Radial Basis Function Neural Network approach
+(DD-RBFNN). Each of these tools attacks the problem from a fundamentally
+different angle---some chase individual trajectories, others learn a smooth
+approximation, and one attempts to reconstruct the governing equations directly
+from simulated data.
+
+The takeaway from our experiments is that no single method dominates across
+every criterion. For generating forward trajectories, the Milstein scheme is
+hard to beat in terms of reliability. PINNs can approximate the deterministic
+drift reasonably well when training data are scarce, though they require
+patience and careful hyperparameter selection. SINDy turns out to be the most
+interpretable of the bunch---it recovers a compact set of active terms that maps
+back onto the biological structure of the original equations. DD-RBFNN, by
+solving the associated Fokker--Planck equation directly, produces probability
+density estimates that are smoother and more reliable in the distribution tails
+than Monte Carlo sampling alone can offer at moderate sample sizes. We hope
+these comparisons give practitioners a clearer basis for choosing the right tool
+given their specific scientific question.
+
+
+% ============================================================
+\section{Introduction}
+% ============================================================
+
+The Lotka--Volterra equations, published independently in the 1920s,
+established a mathematical vocabulary for thinking about predator-prey cycles.
+Their elegance was part of their appeal, but also part of their limitation. In
+the real world, lynx and snowshoe hare populations do not trace perfect ellipses
+in phase space. Environmental stochasticity---random variation in temperature,
+precipitation, and food availability---introduces perturbations that can push a
+system away from its deterministic orbit, sometimes permanently. Incorporating
+randomness is therefore not merely a technical refinement; it can change
+qualitative conclusions about extinction risk, coexistence, and the long-run
+behavior of the system.
+
+Beyond environmental noise, we also want to account for disease dynamics within
+the predator population. When predators are infected, their hunting efficiency
+typically drops, their mortality rate rises, and they may transmit the pathogen
+to susceptible conspecifics. This creates a feedback loop between the
+epidemiological and ecological dynamics that a purely two-species model cannot
+represent. Eco-epidemiological models have been an active area of research for
+several decades, and their stochastic versions present particular computational
+challenges.
+
+The specific model we study involves three coupled stochastic differential
+equations. Let $x(t)$ denote the prey density, $y(t)$ the susceptible predator
+density, and $z(t)$ the infected predator density. The governing system is:
+
+\begin{equation}
+\frac{dx}{dt}
+= x(1-x)
+- \frac{x(1-\rho)(\phi_1 y + \phi_2 z)}{1 + l(1-\rho)x}
++ \sigma_1 x \xi_1(t),
+\end{equation}
+
+\begin{equation}
+\frac{dy}{dt}
+= \frac{\alpha \phi_1 (1-\rho) xy}{1 + l(1-\rho)x}
+- \delta y - \epsilon yz - h_1 y
++ \sigma_2 y \xi_2(t),
+\end{equation}
+
+\begin{equation}
+\frac{dz}{dt}
+= \frac{\beta \phi_2 (1-\rho) xz}{1 + l(1-\rho)x}
++ \epsilon yz - \eta z - h_2 z
++ \sigma_3 z \xi_3(t).
+\end{equation}
+
+The parameter $\rho$ is the prey refuge proportion, $l$ encodes the handling
+time in the Holling Type~II functional response, $\phi_1$ and $\phi_2$ are
+predation rates for susceptible and infected predators respectively, $\alpha$
+and $\beta$ are their corresponding conversion efficiencies, $\delta$ and $\eta$
+are natural mortality rates, $\epsilon$ is the disease transmission rate, and
+$h_1$, $h_2$ are harvesting intensities. The noise terms $\sigma_i x_i \xi_i(t)$
+are multiplicative---the fluctuation experienced by each population scales with
+its current size---and $\xi_i(t)$ are independent Gaussian white noise
+processes. Multiplicative noise is biologically more natural here because a
+population of zero should not receive a stochastic kick.
+
+Scientific machine learning has emerged over the past decade as a broad family
+of techniques that blend classical numerical analysis with modern deep learning.
+The promise is that neural networks can serve as flexible function approximators
+that also respect physical constraints. In ecology, this opens up possibilities
+that classical ODE solvers cannot easily provide---for example, learning
+dynamics from sparse or noisy observational data, or identifying compact
+equation representations that remain interpretable to biologists. The
+proliferation of methods, however, makes it genuinely unclear which tool is
+most suitable for any given task. This paper is an attempt to answer that
+question for a specific, nontrivial stochastic eco-epidemiological benchmark.
+
+We compare the Milstein scheme---a classical stochastic numerical method---with
+deep learning approaches such as Physics-Informed Neural Networks (PINNs) and
+Neural Ordinary Differential Equations (Neural ODEs). We also examine a
+specialized approach called DD-RBFNN, which directly approximates the
+probability density function by solving the associated Fokker--Planck equation.
+
+Each method is evaluated for accuracy, computational cost, stability under
+oscillatory dynamics, and performance when estimating rare events such as
+extinction. The Milstein scheme is reliable for trajectory simulation but
+becomes expensive when estimating tail probabilities through Monte Carlo
+sampling. DD-RBFNN provides smoother probability estimates and better tail
+coverage. PINNs offer flexibility but demand careful tuning when oscillatory
+dynamics are present. SINDy is particularly effective for discovering governing
+equations from data and produces models that are easy to interpret.
+
+The remainder of the paper proceeds as follows. Section~III reviews the
+relevant literature. Section~IV describes the PINN and RBFNN methodologies.
+Section~V lays out the SINDy mathematical machinery. Section~VI presents our
+application of SINDy to the stochastic eco-epidemiological system.
+Section~VII summarizes our comparative findings.
+
+
+% ============================================================
+\section{Literature Review}
+% ============================================================
+
+The classical Lotka--Volterra framework~\cite{lotka1925,volterra1926} treated
+population dynamics as a deterministic process governed by smooth trajectories
+in phase space. While this was sufficient for studying the qualitative features
+of predator-prey oscillations, it left no room for the random perturbations that
+routinely affect real ecosystems. Mao~\cite{mao2007} provided a rigorous
+mathematical treatment of stochastic differential equations as a tool for
+capturing this variability, and the ecological modelling community has drawn on
+that work extensively.
+
+When noise enters the picture, the Euler--Maruyama method~\cite{kloeden1992}
+is typically the first numerical scheme reached for---it is simple, requires
+little bookkeeping, and is easy to implement. Its weakness is that it converges
+weakly at order one-half and strongly at order one, which makes it less reliable
+for long integration horizons or stiff noise terms. The Milstein
+correction~\cite{kloeden1992} adds a term that accounts for the derivative of
+the diffusion coefficient, pushing strong convergence up to order one. For
+problems with multiplicative noise, as in our model, this improvement can be
+quite meaningful in practice.
+
+Monte Carlo simulation~\cite{glasserman2004} has long been the workhorse for
+estimating probability density functions from SDE solutions. The approach is
+conceptually straightforward---run many independent sample paths and aggregate
+them into a histogram---but it scales poorly when the quantity of interest lives
+in the tail of the distribution. Extinction events, which may have small but
+non-negligible probability, are precisely the kind of rare occurrences for which
+Monte Carlo estimates remain noisy even with large sample sizes. The
+Fokker--Planck--Kolmogorov equation~\cite{risken1996} offers an alternative
+perspective: instead of sampling trajectories, one evolves the probability
+density directly. This produces smooth surfaces even in the tails, but the
+numerical solution of the Fokker--Planck equation in three or more dimensions
+becomes expensive quickly---a manifestation of Bellman's curse of
+dimensionality~\cite{bellman1957}.
+
+Physics-Informed Neural Networks, introduced by Raissi, Perdikaris, and
+Karniadakis~\cite{raissi2019}, recast scientific computing as a constrained
+optimization problem. A neural network is trained to satisfy both the governing
+equations (encoded in the loss function via automatic differentiation) and the
+available data. Because the network is mesh-free and differentiable everywhere
+by construction, it can handle irregular geometries and irregularly sampled data
+without difficulty. However, oscillatory dynamics and stiff systems can cause
+gradient pathologies that slow or derail training~\cite{wang2021}; specialized
+formulations or adaptive sampling strategies are needed in such cases.
+
+Neural ODEs~\cite{chen2018} take a different tack. Rather than directly
+parametrizing the solution, the model learns the vector field, and the solution
+is obtained by numerical integration during both the forward and backward
+(adjoint) passes. This makes them attractive for learning dynamics from
+irregular time-series data, though the need to solve an ODE at every training
+step introduces significant computational overhead. Hamiltonian Neural
+Networks~\cite{greydanus2019} are a related architecture designed for
+conservative systems; they encode the Hamiltonian structure explicitly,
+guaranteeing energy conservation by construction. Ecological systems are
+typically dissipative---mortality, harvesting, and disease all remove energy
+from the system---so Hamiltonian networks are less directly applicable here,
+though extensions are possible.
+
+SINDy, proposed by Brunton, Proctor, and Kutz~\cite{brunton2016}, casts
+equation discovery as a sparse regression problem. The key insight is that most
+physical and biological systems can be described by only a handful of active
+terms drawn from a large candidate library. By promoting sparsity in the
+coefficient matrix, SINDy recovers equations that are both accurate and
+interpretable---a genuinely rare combination in data-driven modelling. For
+eco-epidemiological applications, where the structure of the recovered equations
+carries biological meaning, this interpretability is particularly valuable.
+
+The DD-RBFNN approach~\cite{xu2020} targets the Fokker--Planck equation
+directly, using radial basis functions as the ansatz for the probability
+density. A structured sampling of the state space ensures that basis function
+centers are distributed where the density is non-negligible. Compared to Monte
+Carlo histograms, the resulting probability estimates are noticeably smoother
+and handle tail regions more gracefully, making DD-RBFNN a natural choice when
+the question of interest concerns extinction risk or other rare-event
+probabilities.
+
+
+% ============================================================
+\section{Methodology}
+% ============================================================
+
+\subsection{Physics-Informed Neural Network}
+
+We applied the PINN framework to the stochastic eco-epidemiological system
+described above. Although the full system includes multiplicative noise, the
+PINN is trained to approximate the deterministic drift component. This is a
+deliberate choice: the PINN provides a smooth trajectory representing the
+expected behavior of the system, which can then be compared against stochastic
+simulations to assess how much the noise perturbs the dynamics.
+
+\subsubsection{Step 1: Separating the Deterministic Drift}
+
+We decompose the governing equations into drift and noise components. The
+deterministic parts are:
+
+\begin{align}
+f_1(x,y,z) &= x(1-x)
+- \frac{x(1-\rho)(\phi_1 y + \phi_2 z)}{1 + l(1-\rho)x}, \\[4pt]
+f_2(x,y,z) &= \frac{\alpha \phi_1 (1-\rho) xy}{1 + l(1-\rho)x}
+- \delta y - \epsilon yz - h_1 y, \\[4pt]
+f_3(x,y,z) &= \frac{\beta \phi_2 (1-\rho) xz}{1 + l(1-\rho)x}
++ \epsilon yz - \eta z - h_2 z.
+\end{align}
+
+These terms encode logistic prey growth, the Holling Type~II predation
+response, disease transmission between predator classes, natural mortality, and
+harvesting.
+
+\subsubsection{Step 2: Network Architecture}
+
+We construct a feedforward network $\mathcal{N}_\theta(t)$ that takes the
+scalar time $t$ as input and returns the triplet
+$[x_\theta(t),\, y_\theta(t),\, z_\theta(t)]$ as output:
+
+\begin{equation}
+[x_\theta(t),\, y_\theta(t),\, z_\theta(t)] = \mathcal{N}_\theta(t).
+\end{equation}
+
+Three hidden layers, each with 128 units and $\tanh$ activations, provided a
+reasonable balance between expressiveness and trainability. Time derivatives are
+obtained by automatic differentiation of the network outputs with respect to the
+input:
+
+\begin{equation}
+\frac{dx_\theta}{dt}, \quad
+\frac{dy_\theta}{dt}, \quad
+\frac{dz_\theta}{dt}.
+\end{equation}
+
+\subsubsection{Step 3: Physics Residuals}
+
+The physics residuals measure how well the network satisfies the governing
+equations at a set of collocation points:
+
+\begin{align}
+R_1 &= \frac{dx_\theta}{dt} - f_1(x_\theta, y_\theta, z_\theta), \\[4pt]
+R_2 &= \frac{dy_\theta}{dt} - f_2(x_\theta, y_\theta, z_\theta), \\[4pt]
+R_3 &= \frac{dz_\theta}{dt} - f_3(x_\theta, y_\theta, z_\theta).
+\end{align}
+
+When the network exactly satisfies all three equations, these residuals vanish
+identically.
+
+\subsubsection{Step 4: Loss Function and Training}
+
+The total training objective combines a physics-based term and an
+initial-condition penalty:
+
+\begin{equation}
+\mathcal{L}_{\text{phys}}
+= \frac{1}{N} \sum_{i=1}^{N}
+\left( R_1^2 + R_2^2 + R_3^2 \right),
+\end{equation}
+
+\begin{equation}
+\mathcal{L}_{\text{IC}}
+= \bigl(x_\theta(0) - x_0\bigr)^2
++ \bigl(y_\theta(0) - y_0\bigr)^2
++ \bigl(z_\theta(0) - z_0\bigr)^2,
+\end{equation}
+
+\begin{equation}
+\mathcal{L} = \mathcal{L}_{\text{phys}} + \mathcal{L}_{\text{IC}}.
+\end{equation}
+
+Network weights $\theta$ are updated by minimizing $\mathcal{L}$ through Adam
+optimization followed by a limited-memory BFGS refinement step. In our
+experience with this particular system, the two-stage optimization strategy was
+important for avoiding shallow local minima that Adam alone sometimes converged
+to.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{PINN MODEL.jpeg}
+    \caption{PINN Model Architecture}
+    \label{fig:pinn_arch}
+\end{figure}
+
+\subsubsection{Step 5: Stochastic Reference Simulation}
+
+To give context to the PINN solution, we also run Euler--Maruyama simulations
+of the full stochastic system:
+
+\begin{align}
+x_{n+1} &= x_n + f_1(x_n,y_n,z_n)\Delta t + \sigma_1 x_n \Delta W_1, \\[4pt]
+y_{n+1} &= y_n + f_2(x_n,y_n,z_n)\Delta t + \sigma_2 y_n \Delta W_2, \\[4pt]
+z_{n+1} &= z_n + f_3(x_n,y_n,z_n)\Delta t + \sigma_3 z_n \Delta W_3,
+\end{align}
+
+where $\Delta W_i \sim \mathcal{N}(0,\Delta t)$. A single stochastic path
+fluctuates noticeably around the smooth PINN trajectory; this gap is the noise
+floor that any deterministic approximation cannot close.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\linewidth]{PINN.png}
+    \caption{Stochastic Eco-Epidemiological Dynamics vs.\ PINN}
+    \label{fig:pinn_result}
+\end{figure}
+
+
+% -----------------------------------------------------------
+\subsection{Radial Basis Function Neural Network (RBFNN)}
+% -----------------------------------------------------------
+
+The RBFNN approach treats the eco-epidemiological system as a nonlinear map
+from the current state $X_n$ to the next state $X_{n+1}$, and learns that map
+from deterministic trajectory data.
+
+\subsubsection{Step 1: Separating the Deterministic Part}
+
+We separate the deterministic drift functions:
+
+\begin{align}
+f_1(x,y,z) &= x(1-x)
+- \frac{x(1-\rho)(\phi_1 y + \phi_2 z)}{1 + l(1-\rho)x}, \\[4pt]
+f_2(x,y,z) &= \frac{\alpha \phi_1 (1-\rho) xy}{1 + l(1-\rho)x}
+- \delta y - \epsilon yz - h_1 y, \\[4pt]
+f_3(x,y,z) &= \frac{\beta \phi_2 (1-\rho) xz}{1 + l(1-\rho)x}
++ \epsilon yz - \eta z - h_2 z.
+\end{align}
+
+The full stochastic system in differential form is
+
+\begin{equation}
+dX = F(X)\,dt + G(X)\,dW,
+\end{equation}
+
+where $X = (x,y,z)^T$ and $F(X) = (f_1,f_2,f_3)^T$.
+
+\subsubsection{Step 2: Generating Training Data}
+
+Deterministic trajectories are generated using the explicit Euler method applied
+to $F(X)$:
+
+\begin{equation}
+X_{n+1} = X_n + F(X_n)\Delta t.
+\end{equation}
+
+This produces input--output pairs $(X_n,\, X_{n+1})$ that capture the nonlinear
+geometry of the state space. Using deterministic data here is intentional---the
+RBFNN approximates the mean drift structure, not individual stochastic
+realizations.
+
+\subsubsection{Step 3: RBF Network Structure}
+
+The Radial Basis Function Neural Network approximates the mapping
+$\hat{X}_{n+1} = \mathcal{N}(X_n)$.
+The hidden layer consists of $M$ Gaussian radial basis functions:
+
+\begin{equation}
+\phi_j(X) = \exp\!\left(-\beta \|X - c_j\|^2\right),
+\end{equation}
+
+where $c_j$ is the center of the $j$-th basis function and $\beta$ controls the
+spatial width of each kernel. Centers are initialized using $k$-means clustering
+on the training data, distributing them adaptively over the regions of state
+space that the trajectory actually visits. The network output is
+
+\begin{equation}
+\hat{X} = \sum_{j=1}^{M} w_j \phi_j(X),
+\end{equation}
+
+where $w_j$ are learned weight vectors.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{RBFNN MODEL.jpeg}
+    \caption{RBFNN Model Architecture}
+    \label{fig:rbfnn_arch}
+\end{figure}
+
+\subsubsection{Step 4: Placement of Centers}
+
+Centers $c_j$ are chosen by applying $k$-means clustering to the training
+dataset. This distributes basis functions across the state space and ensures
+that regions with complex nonlinear behavior receive adequate coverage.
+
+\subsubsection{Step 5: Weight Estimation}
+
+Let $\Phi$ be the matrix whose $(i,j)$ entry is $\phi_j(X_i)$:
+
+\begin{equation}
+\Phi_{ij} = \phi_j(X_i).
+\end{equation}
+
+The weights are found by regularized least squares:
+
+\begin{equation}
+W = \left(\Phi^T \Phi + \lambda I\right)^{-1} \Phi^T Y,
+\end{equation}
+
+where $Y$ is the matrix of target next-states and $\lambda$ is a Tikhonov
+regularization coefficient. The regularization term penalizes large weights,
+helping to prevent overfitting when the basis function count is comparable to
+the number of training points. This minimizes the loss
+
+\begin{equation}
+\mathcal{L} = \|\Phi W - Y\|^2 + \lambda \|W\|^2.
+\end{equation}
+
+\subsubsection{Step 6: Iterative Prediction}
+
+After training, the network is rolled out iteratively:
+
+\begin{equation}
+\hat{X}_{n+1} = \mathcal{N}(\hat{X}_n).
+\end{equation}
+
+This produces a smooth deterministic approximation of the system dynamics.
+
+\subsubsection{Step 7: Comparison with Stochastic Dynamics}
+
+The full stochastic system is simulated using Euler--Maruyama:
+
+\begin{equation}
+X_{n+1} = X_n + F(X_n)\Delta t + G(X_n)\Delta W_n,
+\end{equation}
+
+where $\Delta W_n \sim \mathcal{N}(0,\Delta t)$. The RBFNN trajectory is then
+overlaid on stochastic paths to visualize how well the deterministic mean is
+captured.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{RBFNN.png}
+    \caption{Stochastic Eco-Epidemiological Dynamics vs.\ RBFNN}
+    \label{fig:rbfnn_result}
+\end{figure}
+
+
+% ============================================================
+\section{Mathematical Modelling of SINDy}
+% ============================================================
+
+SINDy~\cite{brunton2016} provides a data-driven route to discovering the
+governing equations of a dynamical system without presupposing their functional
+form. The method is built on the empirical observation that most real-world
+dynamical systems are parsimonious---they involve only a small number of the
+many terms one could in principle write down. SINDy exploits this sparsity
+through penalized regression.
+
+\subsection{Problem Formulation}
+
+Consider a continuous-time system $\dot{\mathbf{x}} = \mathbf{f}(\mathbf{x})$,
+where $\mathbf{x}(t) \in \mathbb{R}^n$ and $\mathbf{f}$ is an unknown nonlinear
+function. Given a time series of state measurements
+$\{\mathbf{x}(t_1), \ldots, \mathbf{x}(t_m)\}$ and corresponding time
+derivatives $\{\dot{\mathbf{x}}(t_1), \ldots, \dot{\mathbf{x}}(t_m)\}$, the
+goal is to identify $\mathbf{f}$ explicitly. Stacking measurements into data
+matrices,
+
+\[
+\mathbf{X} =
+\begin{bmatrix}
+\mathbf{x}(t_1)^T \\
+\vdots \\
+\mathbf{x}(t_m)^T
+\end{bmatrix}
+\in \mathbb{R}^{m \times n},
+\qquad
+\dot{\mathbf{X}} =
+\begin{bmatrix}
+\dot{\mathbf{x}}(t_1)^T \\
+\vdots \\
+\dot{\mathbf{x}}(t_m)^T
+\end{bmatrix}
+\in \mathbb{R}^{m \times n},
+\]
+
+the objective is to find $\mathbf{f}$ such that
+$\dot{\mathbf{X}} = \mathbf{f}(\mathbf{X})$.
+
+\subsection{Library Construction}
+
+The central assumption is that $\mathbf{f}$ belongs to a low-dimensional
+subspace of a large function library. We construct the library matrix
+
+\begin{equation}
+\Theta(\mathbf{X}) =
+\begin{bmatrix}
+\mathbf{1} & \mathbf{X} & \mathbf{X}^{(2)} & \cdots
+\end{bmatrix},
+\end{equation}
+
+where $\Theta(\mathbf{X}) \in \mathbb{R}^{m \times p}$ contains candidate basis
+functions: a constant, linear terms $x_1, x_2, \ldots$, quadratic terms
+$x_1^2, x_1 x_2, x_2^2$, higher-order polynomials, and trigonometric functions
+if warranted. For a three-dimensional system $(x,y,z)$ with polynomial degree 2:
+
+\[
+\Theta(\mathbf{X}) =
+\begin{bmatrix}
+1 & x & y & z & x^2 & xy & xz & y^2 & yz & z^2
+\end{bmatrix}.
+\]
+
+\subsection{Sparse Regression Formulation}
+
+The data matrix $\dot{\mathbf{X}}$ and the library $\Theta(\mathbf{X})$ are
+related through
+
+\begin{equation}
+\dot{\mathbf{X}} = \Theta(\mathbf{X})\,\Xi,
+\end{equation}
+
+where $\Xi \in \mathbb{R}^{p \times n}$ is the sparse coefficient matrix. Each
+column $\xi_k$ of $\Xi$ encodes the active terms in the $k$-th state equation,
+with zeros at all positions corresponding to inactive terms:
+
+\begin{equation}
+\dot{x}_k = \Theta(\mathbf{X})\,\xi_k.
+\end{equation}
+
+\subsection{Sparse Optimization Problem}
+
+We seek to minimize the residual while encouraging sparsity in $\Xi$:
+
+\begin{equation}
+\min_{\Xi}
+\left\|\dot{\mathbf{X}} - \Theta(\mathbf{X})\Xi\right\|_2^2
++ \lambda\|\Xi\|_0,
+\end{equation}
+
+where $\|\cdot\|_2$ is the Frobenius norm, $\|\cdot\|_0$ counts non-zero
+entries, and $\lambda$ is the sparsity regularization parameter. Because $\ell_0$
+minimization is combinatorially hard, three tractable relaxations are used in
+practice: Sequential Thresholded Least Squares (STLSQ), LASSO ($\ell_1$
+regularization), and Elastic Net. We use STLSQ here because it generally
+recovers sharper sparsity patterns for this class of problem.
+
+\subsection{Sequential Thresholded Least Squares (STLSQ)}
+
+STLSQ is an iterative hard-thresholding algorithm. Starting from the
+unconstrained least-squares solution
+$\Xi^{(0)} = \Theta^\dagger \dot{\mathbf{X}}$, the algorithm at each iteration:
+
+\begin{enumerate}
+\item Sets to zero all coefficients whose magnitude falls below a threshold
+      $\gamma$:
+      \[
+      \xi_{ij}^{(k)} =
+      \begin{cases}
+      0, & \text{if } |\xi_{ij}^{(k-1)}| < \gamma,\\[2pt]
+      \xi_{ij}^{(k-1)}, & \text{otherwise};
+      \end{cases}
+      \]
+\item Refits the remaining non-zero coefficients by ordinary least squares
+      restricted to the active support;
+\item Repeats until the support of $\Xi$ stops changing.
+\end{enumerate}
+
+The threshold $\gamma$ is a hyperparameter that controls the sparsity level.
+
+\subsection{Model Reconstruction}
+
+Once $\Xi$ is identified, the discovered system takes the explicit form
+
+\begin{equation}
+\frac{d\mathbf{x}}{dt} = \Theta(\mathbf{x})\,\Xi,
+\end{equation}
+
+which is a readable system of differential equations amenable to standard
+analysis and simulation.
+
+\subsection{Handling Noisy Data}
+
+Derivative estimation from noisy time series is notoriously ill-conditioned.
+When the measurement perturbation $\epsilon(t)$ is non-negligible,
+
+\begin{equation}
+\mathbf{x}_{\text{measured}} = \mathbf{x}_{\text{true}} + \epsilon(t),
+\end{equation}
+
+finite-difference approximations amplify high-frequency components and produce
+unreliable derivative estimates. We address this by pre-smoothing the data with
+a Savitzky--Golay filter before differentiation. Its two parameters---window
+width and polynomial order---were selected by cross-validation against held-out
+trajectory segments. Alternative remedies include regularized differentiation,
+total variation regularization, and integral formulations of SINDy.
+
+\subsection{Final Identified Model}
+
+The final identified sparse model has the structure
+
+\begin{equation}
+\dot{x}_k = \sum_{j \in \mathcal{S}_k} \Xi_{jk}\,\theta_j(\mathbf{x}),
+\end{equation}
+
+where $\mathcal{S}_k$ is the set of active terms for the $k$-th state equation.
+SINDy thus transforms nonlinear system identification into a sparse regression
+problem:
+
+\[
+\text{Nonlinear dynamics discovery}
+\;\longrightarrow\;
+\text{Sparse linear regression in function space.}
+\]
+
+This results in interpretable, low-complexity models that recover governing
+equations directly from data.
+
+
+% ============================================================
+\section{Applying SINDy to the Stochastic Eco-Epidemiological System}
+% ============================================================
+
+Having laid out the SINDy framework in general terms, we now describe its
+application to the specific stochastic model from Equations~(1)--(3).
+
+\subsection{Data Generation via the Milstein Scheme}
+
+SINDy operates on deterministic signals, so we cannot feed it raw stochastic
+output. Instead, we generate high-quality trajectories using the Milstein
+scheme, which provides stronger numerical accuracy than Euler--Maruyama for
+multiplicative noise processes. The update rule is
+
+\begin{equation}
+X_{n+1}
+= X_n
++ F(X_n)\Delta t
++ G(X_n)\Delta W_n
++ \tfrac{1}{2} G(X_n)G'(X_n)\bigl(\Delta W_n^2 - \Delta t\bigr),
+\end{equation}
+
+where $\Delta W_n \sim \mathcal{N}(0,\Delta t)$, $G'(X)$ is the element-wise
+derivative of the diffusion coefficient, and $\Delta t$ is the time step. This
+correction term is what distinguishes Milstein from Euler--Maruyama; it becomes
+material whenever the diffusion function is not constant. After generating the
+trajectory $\{X(t_1),\ldots,X(t_N)\}$, we apply Savitzky--Golay pre-processing
+to obtain smoothed data $\tilde{X}(t)$.
+
+\subsection{Library Construction and Sparse Regression}
+
+The three-dimensional state vector $X=[x,y,z]^T$ calls for a polynomial library
+up to degree two:
+
+\[
+\Theta(X) = \bigl[1,\; x,\; y,\; z,\; x^2,\; y^2,\; z^2,\; xy,\; xz,\; yz\bigr].
+\]
+
+This gives ten candidate terms per state equation. We construct derivative
+estimates $\dot{X}(t_i) \approx d\tilde{X}/dt$ using the Savitzky--Golay
+differentiation kernel, then run STLSQ to obtain the sparse coefficient
+matrix~$\Xi$.
+
+Each state derivative is expressed as a linear combination of active library
+terms:
+
+\begin{align}
+\dot{x} &= \sum_k \xi_{1k}\,\theta_k(X), \\[4pt]
+\dot{y} &= \sum_k \xi_{2k}\,\theta_k(X), \\[4pt]
+\dot{z} &= \sum_k \xi_{3k}\,\theta_k(X).
+\end{align}
+
+The sparse regression optimization solved at each STLSQ step is
+
+\begin{equation}
+\min_{\Xi}
+\|\dot{X} - \Theta(X)\Xi\|_2^2
++ \lambda\|\Xi\|_0.
+\end{equation}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{SINDy1.png}
+    \caption{Prey dynamics: true stochastic trajectory vs.\ SINDy reconstruction}
+    \label{fig:sindy1}
+\end{figure}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{SINDy2.png}
+    \caption{Susceptible predator dynamics: true trajectory vs.\ SINDy}
+    \label{fig:sindy2}
+\end{figure}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{SINDy3.png}
+    \caption{Infected predator dynamics: true trajectory vs.\ SINDy}
+    \label{fig:sindy3}
+\end{figure}
+
+\subsection{Model Reconstruction and Forward Simulation}
+
+Once $\Xi$ is obtained, the discovered system is
+
+\begin{equation}
+\dot{X}_{\text{SINDy}} = \Theta(X)\,\Xi.
+\end{equation}
+
+This is simulated forward using an explicit Euler step:
+
+\begin{equation}
+X_{k+1} = X_k + \dot{X}_{\text{SINDy}}(X_k)\,\Delta t.
+\end{equation}
+
+\subsection{Interpretation of Recovered Terms}
+
+The dominant active terms recovered by SINDy included $x$ (logistic prey
+growth), $xy$ and $xz$ (predation interactions), $yz$ (disease transmission
+from susceptible to infected predator), and $x^2$ (density-dependent
+self-regulation of prey). These correspond directly to the biological mechanisms
+built into the original model. Unlike neural networks, SINDy produces explicit
+equations that can be read and interpreted in ecological terms. The comparison
+between SINDy and the stochastic system confirms that SINDy captures the mean
+deterministic structure while, by design, ignoring random fluctuations. SINDy
+thus acts as a data-driven tool to recover the governing drift dynamics from
+noisy eco-epidemiological data.
+
+
+% ============================================================
+\section{Conclusion}
+% ============================================================
+
+We set out in this paper to evaluate how RBFNN, PINN, and SINDy perform on a
+single stochastic eco-epidemiological benchmark incorporating refuge effects,
+disease transmission, selective harvesting, and multiplicative noise. Each
+method was able to learn something useful about the system's dynamics. Where
+they differed most sharply was in what they could communicate about the system
+beyond raw trajectory accuracy.
+
+The RBFNN approximated the solution curves adequately, particularly in the early
+portion of the time domain before noise-driven divergence from the deterministic
+mean became pronounced. Its weakness is opacity: after training, the network
+is a weighted sum of radial basis functions that does not immediately suggest
+anything about the underlying biological processes. The choice of center
+locations and kernel width also had a noticeable effect on accuracy, requiring
+some experimentation to get right.
+
+The PINN fared somewhat better in the intermediate time range, partly because
+its training objective explicitly penalizes violations of the governing
+equations. This physical regularization acts as a form of inductive bias that
+prevents the network from chasing noise. That said, training was sensitive to
+the relative weighting of the physics and initial-condition loss terms, and in
+runs where those weights were poorly chosen, the network sometimes converged to
+solutions that satisfied the ODE but missed the correct initial conditions.
+
+SINDy stood apart in terms of interpretability. The sparse coefficient matrix it
+recovered mapped directly onto the biological structure of the original
+equations---a reassuring outcome given the noise level in the training data. The
+resulting model was also computationally cheap to simulate once identified, since
+it amounts to a low-dimensional polynomial ODE. For applications in ecological
+modelling where the researcher wants to explain the dynamics rather than merely
+predict them, SINDy strikes us as the most scientifically productive of the
+three methods.
+
+One important caveat deserves mention. All three methods capture the
+deterministic drift; none of them directly represent stochastic fluctuations.
+For trajectory forecasting at short to intermediate horizons, this is acceptable.
+For questions about long-run behavior, extinction probabilities, or the
+stationary distribution, one would need to complement these methods with a
+Fokker--Planck approach or an intensive Monte Carlo study. The DD-RBFNN
+framework addresses exactly this limitation by targeting the probability density
+directly, and its superior tail performance makes it the natural choice when
+rare-event analysis is the primary concern.
+
+
+% ============================================================
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,1 @@
+https://aickufos.com/hackathon

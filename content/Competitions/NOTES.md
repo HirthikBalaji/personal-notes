@@ -1,0 +1,16 @@
+
+- [ ] [[Mumbai hackathon]]
+- [ ] [[Hack 2027]]
+- [ ] [[IdeationX 3.0]]
+- [ ] [[Hacknova - National Level Innovation and Technology Hackathon]]
+- [ ] [[Blue Tech Hackathon Robotics & Underwater Systems]]
+- [ ] [[Indian Space Hub - India's Future Space Innovators Challenge 2027]]
+- [ ] [[loreal brandstrom]]
+- [ ] [[Propel Pitchfest27 BML Munjal University (BMU), Gurgaon]]
+- [ ] [[Google Quantum AI - Verifiable Quantum Circuit Compilation]]
+- [ ] [[Google - Agent Harness on Physical-Engineering's Last Exam]]
+- [ ] [[start hack]]
+- [ ] [[imagine cup microsoft]]
+- [ ] [[hack Nation 2027]]
+- [ ] [[cloudfest]]
+

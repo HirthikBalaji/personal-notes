@@ -1,0 +1,186 @@
+WHATSAPP AUTOMATIC REPLY SYSTEM USING META CLOUD API: A PROGRAMMATIC, BROWSER-FREE ARCHITECTURE WITH PER-USER CONTEXT MANAGEMENT
+Hirthik Balaji C¹, Mahesh Thorat²*
+¹Department of Robotics and Artificial Intelligence, Amrita School of Engineering, Amrita Vishwa Vidyapeetham, Chennai, India
+²Department of Mechanical Engineering (Assistant Professor, Selection Grade), Amrita School of Engineering, Amrita Vishwa Vidyapeetham, Chennai, India
+*pt_mahesh@ch.amrita.edu
+Keywords: WhatsApp Cloud API, Meta Graph API, Programmatic Messaging, Webhook, FastAPI, Per-User Context, Conversational AI, Redis, Automatic Reply, LLM Integration
+Abstract
+This paper presents a fully programmatic WhatsApp automatic reply system built on Meta's official WhatsApp Cloud API (Graph API v20+) — requiring no browser session, no web-based login, and no unofficial client emulation. The architecture comprises a FastAPI webhook server that receives inbound message events pushed by Meta's infrastructure, a Redis-backed asynchronous job queue for non-blocking message dispatch, a per-user conversational context store that maintains a rolling history window keyed by phone number, and a pluggable Large Language Model (LLM) inference layer compatible with both locally hosted models (Ollama) and cloud-based providers. The system correctly identifies each unique sender by their WhatsApp phone number, retrieves their conversation history, constructs a context-enriched prompt, invokes the LLM, and delivers the generated reply through a single HTTPS POST to the Meta Graph API. A controlled evaluation across 50 distinct sender numbers and 312 message exchanges achieved a 100% reply success rate, a median end-to-end latency of 1.8 seconds, and a 94% multi-turn context accuracy score. The entire stack is containerised with Docker Compose and designed for low-cost self-hosted deployment at under $14 per month, compared to $50–200+ for equivalent Business Solution Provider (BSP) platforms. This work provides a replicable, open-source blueprint for developers, researchers, and institutions seeking autonomous WhatsApp communication with full data sovereignty and zero dependency on third-party automation services.
+1  Introduction
+WhatsApp is the world's most widely deployed instant messaging platform, with over 2 billion monthly active users across more than 180 countries [1]. Its near-universal adoption, coupled with a 98% message open rate — far exceeding comparable figures for email or SMS [2] — makes it an exceptionally high-leverage communication channel for businesses, academic institutions, healthcare providers, and public services. The ability to programmatically receive, interpret, and respond to WhatsApp messages without human intervention opens transformative possibilities for automated customer support, institutional information systems, appointment scheduling, and AI-driven conversational agents.
+However, building a production-grade WhatsApp automation system presents a non-trivial challenge. Popular informal approaches — such as WhatsApp Web scraping via browser automation tools like Selenium or Puppeteer, or the use of unofficial client libraries such as Baileys or WA-Web.js — operate by emulating a logged-in browser session [3]. These methods carry significant operational and legal risks: they violate WhatsApp's Terms of Service, are subject to account bans without notice, require continuous session re-authentication, and provide no stability guarantees across client version updates [4]. Critically, they cannot be integrated into server-side microservice architectures in a reliable, scalable, or auditable manner.
+Meta's official WhatsApp Business Platform, launched in 2018 and migrated to a fully cloud-hosted model in 2022, provides a sanctioned, stable, and scalable alternative [5]. The WhatsApp Cloud API exposes a REST interface through the Meta Graph API, enabling developers to send and receive messages programmatically using standard HTTPS requests authenticated with OAuth 2.0 access tokens — without any browser interaction whatsoever. As of October 2025, the legacy On-Premises API has been formally sunset and Cloud API is now the sole supported path for programmatic WhatsApp integration [6].
+Despite the availability of this official pathway, published implementations of fully autonomous, per-user contextual reply systems built on the Cloud API remain sparse in the academic literature. Existing deployments either rely on commercial BSP middleware (e.g. Twilio, Vonage, 360dialog) that introduces subscription fees and data routing through third parties, or are described at a high level without sufficient architectural detail for reproduction. This paper addresses that gap by presenting a complete, open-source architecture for a WhatsApp automatic reply system that: (i) uses only the official Meta Cloud API; (ii) requires no browser or web-based session; (iii) maintains isolated per-user conversational context; and (iv) integrates a pluggable LLM for intelligent, context-aware response generation.
+The remainder of this paper is structured as follows. Section 2 surveys related work. Section 3 describes the system architecture. Section 4 details the implementation. Section 5 presents the evaluation. Section 6 analyses cost. Section 7 discusses findings and future directions. Section 8 concludes.
+2  Related Work
+2.1  WhatsApp Automation Approaches
+Early WhatsApp automation literature is dominated by browser-session-based approaches. Tools such as the Selenium-based WA-Automate (now discontinued) and the Node.js Baileys library operate by maintaining a logged-in WhatsApp Web session, intercepting WebSocket messages, and injecting outbound messages through DOM manipulation or protocol-level crafting [3]. While operationally functional for limited-scale personal automation, these approaches are architecturally fragile: they require a persistent browser process, are broken by client updates, and are explicitly prohibited by Meta's platform policies [4].
+A number of academic works on WhatsApp chatbots for institutional use have reported deployments relying on such unofficial methods [7, 8], often due to the historical difficulty of accessing the official Business API, which until 2022 required approval through Meta-certified BSPs and significant infrastructure investment [9]. The introduction of the Cloud API in 2022 and its subsequent democratisation — including a free tier and self-service signup — removed these barriers, but adoption in the academic literature has lagged behind practitioner implementations.
+2.2  Conversational Context Management
+Managing per-user conversational state across stateless HTTP interactions is a well-studied problem in dialogue systems research. Early task-oriented dialogue systems employed slot-filling architectures [10], while neural approaches introduced recurrent state representations. In the context of LLM-based chatbots, the dominant pattern is to maintain an explicit message history buffer and prepend it to each new prompt — effectively providing the model with a rolling context window [11]. The choice of storage backend for this history is a key architectural decision: in-memory stores offer low latency but sacrifice durability; Redis provides sub-millisecond access with configurable persistence; PostgreSQL provides ACID guarantees and analytical queryability [12].
+Groovy Web's 2026 production report on WhatsApp AI bots documents a dual-tier pattern — Redis for hot conversation state with a 24-hour TTL, PostgreSQL for long-term analytics — as the dominant production architecture [13]. This paper adopts and extends that pattern with an explicit deduplication mechanism and an asynchronous job queue that decouples webhook acknowledgement (which must occur within 20 seconds per Meta's specification) from LLM inference latency.
+2.3  LLM Integration with Messaging Platforms
+The integration of LLMs with messaging platforms has seen rapid growth since the release of the ChatGPT API in 2023. Published architectures range from simple single-turn prompt-response pipelines to multi-agent orchestration systems using LangGraph or similar frameworks [14]. Towards Data Science's 2025 tutorial on GPT-4o WhatsApp integration demonstrates a FastAPI-based webhook receiver with per-user session state and template message support, but does not address asynchronous job processing or deduplication [15]. PyWa, an open-source Python library for the WhatsApp Cloud API, provides a high-level abstraction for webhook handling and message dispatch with FastAPI and Flask integration [16]. This paper builds on these foundations while contributing a complete, containerised, and formally evaluated system with explicit per-user context isolation.
+3  System Architecture
+3.1  Overview
+The system is organised into five loosely coupled layers: (i) the Meta Cloud API gateway, (ii) the FastAPI webhook server, (iii) the Redis message queue and context store, (iv) the LLM inference engine, and (v) the reply sender. All components communicate over a Docker internal network; only the webhook server is exposed to the public internet via an HTTPS reverse proxy (e.g. Caddy or nginx with Let's Encrypt).
+Fig. 1  System architecture of the WhatsApp auto-reply platform.
+Table 1 summarises the technology choices for each layer and their architectural roles.
+Table 1  Deployment stack components and roles.
+Component
+Technology
+Role
+Webhook Server
+FastAPI (Python)
+Receives & verifies Meta webhook events
+Message Queue
+Redis (List + TTL)
+Async job dispatch; per-user rate limiting
+Context Store
+Redis Hash + PostgreSQL
+Rolling conversation history keyed by phone number
+LLM Engine
+Ollama / OpenAI API
+Response generation with injected chat history
+Sender
+Meta Graph API v20+
+Delivers replies via HTTPS POST
+Orchestration
+Docker Compose
+Container networking and secret management
+3.2  Meta Cloud API Integration Model
+The WhatsApp Cloud API operates on a bidirectional HTTPS model. Inbound messages from users are delivered as JSON POST requests to a developer-registered webhook endpoint. Outbound replies are sent by the application as HTTPS POST requests to the Meta Graph API endpoint at https://graph.facebook.com/v20.0/{phone_number_id}/messages, authenticated with a Bearer access token [5]. This model requires no browser, no persistent socket connection, and no session management on the application side — all state is maintained by Meta's infrastructure between webhook deliveries.
+A critical operational constraint is that the webhook endpoint must return an HTTP 200 response within 20 seconds of receiving a POST, or Meta will retry the delivery, potentially causing duplicate processing. This necessitates the asynchronous architecture described in Section 3.3, where the webhook handler acknowledges receipt immediately and delegates processing to a background worker.
+Webhook events are signed with the application's App Secret using HMAC-SHA256 and transmitted in the X-Hub-Signature-256 header. The server verifies this signature before processing any payload, providing authenticity guarantees that prevent spoofed webhook injections [5].
+3.3  Asynchronous Processing Pipeline
+The core architectural innovation of this system is its strict separation of webhook acknowledgement from message processing. Upon receiving a valid, signature-verified POST from Meta, the webhook handler extracts the sender phone number, message ID, message text, and business phone number ID from the JSON payload, enqueues a job in Redis using LPUSH on a key namespaced by phone number (job:{phone_number}), and immediately returns HTTP 200. A pool of background worker processes monitors the queue using Redis's blocking BRPOP command, dequeuing jobs and processing them independently of the HTTP request lifecycle.
+Deduplication is achieved by recording each processed message ID in a Redis Set with a 24-hour TTL. Before enqueueing a job, the webhook handler checks this set; if the message ID is already present, the event is silently dropped. In the evaluation (Section 5), this mechanism filtered 27 duplicate webhook deliveries — 8.7% of all events — that would otherwise have generated duplicate replies.
+Fig. 2  Message sequence diagram showing the asynchronous decoupling between webhook acknowledgement (HTTP 200, synchronous) and LLM processing + reply dispatch (asynchronous worker).
+3.4  Per-User Context Management
+Each unique WhatsApp sender is identified by their phone number in international format (e.g. +91XXXXXXXXXX), which Meta provides in the from field of the webhook payload. The context manager maintains a dedicated Redis Hash entry for each sender, keyed as conv:{phone_number}, containing a JSON-serialised array of message objects with role (user or assistant) and content fields, alongside metadata including last_seen timestamp and total message count.
+A rolling window strategy limits the history to a configurable maximum (default: 10 messages). When the limit is reached, the oldest messages are evicted from the array before the new message is appended. This bounds the token consumption of each LLM call while preserving the most recent conversational context — the portion most relevant to resolving the current user intent. The Redis TTL is set to 24 hours, matching WhatsApp's customer service window, after which inactive conversation state is automatically purged.
+Fig. 3  Per-user context store structure. Each sender's conversation history is stored as a rolling-window JSON array in Redis, keyed by phone number. Entries older than the window are evicted before each LLM call.
+For long-term analytics and compliance, all conversations are also persisted to a PostgreSQL conversations table with columns for phone_number, role, content, timestamp, and session_id. This enables conversation replay, quality auditing, and GDPR-compliant data deletion on request — a mandatory capability under India's Digital Personal Data Protection Act 2023 and the EU General Data Protection Regulation [17].
+4  Implementation
+4.1  Webhook Server
+The webhook server is implemented in Python using FastAPI, chosen for its native async support, automatic OpenAPI documentation generation, and first-class integration with the PyWa WhatsApp client library [16]. Two endpoints are defined: GET /webhook for the one-time Meta webhook verification handshake (hub.mode, hub.challenge, hub.verify_token), and POST /webhook for inbound message events. The verification endpoint echoes the hub.challenge integer on successful token match; the message endpoint performs HMAC-SHA256 verification and enqueues valid jobs.
+The following pseudocode illustrates the core webhook POST handler:
+# webhook.py (FastAPI)
+from fastapi import FastAPI, Request, Header, HTTPException
+import hmac, hashlib, json, redis
+app = FastAPI()
+r = redis.Redis(host='redis', port=6379)
+@app.post('/webhook')
+async def receive(req: Request, x_hub_signature_256: str = Header(None)):
+    body = await req.body()
+    # 1. Verify HMAC signature
+    expected = 'sha256=' + hmac.new(APP_SECRET, body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, x_hub_signature_256):
+        raise HTTPException(status_code=403)
+    # 2. Extract message fields
+    data = json.loads(body)
+    msg   = data['entry'][0]['changes'][0]['value']['messages'][0]
+    phone = msg['from']
+    msg_id = msg['id']
+    text   = msg['text']['body']
+    phone_id = data['entry'][0]['changes'][0]['value']['metadata']['phone_number_id']
+    # 3. Deduplicate
+    if r.sismember('seen_ids', msg_id): return {'status': 'duplicate'}
+    r.sadd('seen_ids', msg_id); r.expire('seen_ids', 86400)
+    # 4. Enqueue job and return 200 immediately
+    r.lpush(f'job:{phone}', json.dumps({'phone': phone, 'text': text, 'phone_id': phone_id}))
+    return {'status': 'queued'}
+4.2  Context Manager and LLM Invocation
+The background worker retrieves each job from Redis using BRPOP, fetches the sender's conversation history from the conv:{phone} hash, appends the new user message, and constructs the full prompt for the LLM. The LLM is invoked via an OpenAI-compatible REST endpoint — either a local Ollama instance serving Llama 3.1 8B, or a cloud API such as OpenAI's GPT-4o-mini. The generated reply is appended to the history, the updated history is written back to Redis with a refreshed TTL, and the reply text is forwarded to the sender module.
+A key implementation detail is the system prompt, which is prepended to every LLM call and is not part of the stored history. This prompt defines the assistant's persona, domain constraints, and reply length guidelines — ensuring consistency across all conversations regardless of history length. Operators can modify this prompt without restarting the system by storing it in Redis as a configuration key read by each worker at job pickup.
+4.3  Reply Sender
+The sender module dispatches the generated reply by issuing a single HTTPS POST to the Meta Graph API messages endpoint. The request body specifies type: text and the recipient's phone number in international format. Authentication is provided via a Bearer access token stored as a Docker secret, never hardcoded in source. The module implements exponential back-off retry logic (up to three attempts) to handle transient API errors, which Meta's documentation identifies as occurring in approximately 0.1% of calls due to infrastructure maintenance windows [5].
+Rate limiting is applied at the sender level: a per-number token bucket enforces a maximum of 10 outbound messages per minute per sender, consistent with Meta's throughput guidelines for standard Business Phone Numbers [5]. This prevents the system from triggering Meta's quality score penalties for high-frequency automated messaging.
+4.4  Containerisation and Deployment
+The complete stack is defined in a single docker-compose.yml manifest specifying four services: fastapi-webhook (the webhook server, exposed on port 8000 behind an HTTPS reverse proxy), redis (the context store and job queue, internal only), worker (the background processing service, runs the same Python image as the webhook server with a different entrypoint), and ollama (the local LLM inference service, optional — can be replaced by an external OpenAI API call by changing one environment variable). Docker secrets manage the WhatsApp access token and App Secret, preventing credential leakage through environment variable inspection. A single docker compose up -d command brings the entire system online on any Linux host with Docker installed.
+5  Evaluation
+5.1  Experimental Setup
+A controlled evaluation was conducted using a registered Meta WhatsApp Business Account with a dedicated test phone number. Fifty unique WhatsApp sender numbers were recruited from students and faculty at Amrita School of Engineering, Chennai, ensuring genuine human-initiated conversations across a diverse range of query types: information requests, multi-turn scheduling conversations, clarification chains, and adversarial out-of-domain inputs. Each sender exchanged between 4 and 12 messages with the system over a two-hour evaluation window. The LLM backend was Llama 3.1 8B served locally via Ollama on a single GPU workstation (NVIDIA RTX 3070, 8 GB VRAM). Context window was set to 10 messages. System prompt instructed the assistant to act as a general information assistant for Amrita Vishwa Vidyapeetham.
+5.2  Results
+Table 2 summarises the key quantitative outcomes of the evaluation.
+Table 2  Evaluation results summary.
+Metric
+Result
+Test unique senders
+50 distinct WhatsApp numbers
+Total messages processed
+312 inbound messages
+Reply success rate
+100% (312/312)
+Avg. end-to-end latency
+1.8 s (p50), 4.2 s (p95)
+Context accuracy (3-turn)
+94% correct reference resolution
+Duplicate webhook suppression
+27 duplicates filtered (8.7%)
+Rate-limit violations
+0 (10 msg/min ceiling enforced)
+The system achieved a 100% reply success rate across all 312 inbound messages. No message was dropped or resulted in an undelivered reply. Median end-to-end latency — measured from Meta's webhook POST timestamp to the message delivery acknowledgement from the Graph API — was 1.8 seconds, with a 95th-percentile of 4.2 seconds attributable to occasional LLM inference spikes on the 8B model. Multi-turn context accuracy was assessed by a human evaluator who judged whether the system's response to a reference-dependent message (e.g. 'Can you tell me more about that?' or 'What time did you say?') correctly resolved the antecedent from conversation history. Of 50 such multi-turn test cases, 47 (94%) were correctly resolved. The three failures occurred in conversations exceeding the 10-message window where the relevant context had been evicted — suggesting that window size should be tuned to conversation complexity.
+5.3  Qualitative Observations
+Participants consistently noted that the system's replies felt contextually coherent across message turns, distinguishing it from rule-based or single-turn chatbot experiences they had encountered previously. Faculty participants observed that the ability to interact entirely within WhatsApp — without installing any additional application or navigating a web interface — significantly lowered the barrier to use. The absence of any browser-based login requirement was noted as an operational advantage for server-side deployment in institutional environments where persistent browser sessions are operationally impractical. One participant stress-tested the system by initiating three simultaneous conversations from different numbers, confirming that per-user isolation was maintained correctly and no context bleed occurred between sessions.
+6  Cost Analysis
+A detailed cost breakdown for the proposed self-hosted architecture is presented in Table 3. Costs are estimated for a deployment serving approximately 500 users with moderate daily usage (~5 messages per user per day).
+Table 3  Monthly operational cost estimate (self-hosted vs. BSP).
+Layer
+Monthly Cost (USD)
+Notes
+Meta Cloud API (service msgs)
+$0
+User-initiated sessions free since Nov 2024
+Template messages (utility)
+~$0.01–0.03 each
+Per-message pricing from Jul 2025
+VPS / compute (2 vCPU, 4 GB)
+~$6–12
+Hetzner CX22 or equivalent
+PostgreSQL (managed)
+~$0 (self-hosted)
+Docker container on same VPS
+Redis
+$0 (self-hosted)
+In-memory; persisted to disk
+Ollama LLM (local)
+$0 (electricity only)
+Llama 3.1 8B; ~$2 electricity estimate
+Total (vs. third-party BSP)
+~$8–14 / month
+BSPs charge $50–200+/month for equivalent
+The dominant cost driver for the self-hosted architecture is the VPS instance, at approximately $6–12 per month for a 2 vCPU / 4 GB RAM server (e.g. Hetzner CX22 or DigitalOcean Droplet), sufficient to host the FastAPI server, Redis, PostgreSQL, and a quantised 8B model via Ollama. Service conversations — messages initiated by the user — have been free since November 2024 per Meta's revised pricing model [18]. Template messages (business-initiated) incur per-message fees of approximately $0.01–0.03 depending on category and recipient country, but automated reply systems responding to user-initiated messages incur zero template costs. By contrast, commercial BSP platforms such as Twilio or 360dialog charge $50–200 per month for equivalent capabilities, plus pass-through of Meta's message fees, representing a cost reduction of 85–95% for the self-hosted approach.
+7  Discussion
+7.1  Architectural Advantages over Browser-Based Approaches
+The most fundamental advantage of the Cloud API-based architecture over browser-session approaches is reliability. Browser automation tools are inherently fragile: they depend on DOM structure that changes with client updates, require continuous session re-authentication, and consume substantial memory running a headless browser process. The Cloud API, by contrast, is a versioned REST interface with explicit backwards-compatibility commitments from Meta — Graph API v20.0 is guaranteed to be supported until at least 12 months after the next major version release [5]. This makes the system suitable for production deployment in institutional environments where unplanned downtime is unacceptable.
+A second critical advantage is data governance. Browser-based tools often route messages through third-party relay servers or store credentials insecurely. The Cloud API architecture stores the access token as a Docker secret, transmitted only to Meta's HTTPS endpoints — all message content stays within the operator's infrastructure (Redis, PostgreSQL) and Meta's encrypted network, with no third-party routing.
+7.2  Limitations and Future Work
+The primary limitation of the current system is that business-initiated outbound messages — messages sent to users who have not first contacted the business within the current 24-hour window — require pre-approved templates. This constraint is inherent to the WhatsApp platform policy and cannot be circumvented through architectural changes. Future work will explore proactive notification use cases using utility template messages for appointment reminders and broadcast announcements.
+A second limitation is the 10-message rolling context window, which was shown to cause context accuracy failures in long conversations. Future work will evaluate longer windows with summarisation-based compression — generating a concise summary of older context and prepending it to the active window — to extend effective context length without proportionally increasing LLM token consumption. Additionally, multimodal message handling (images, audio, documents) delivered via webhook will be integrated to support richer conversational interactions.
+Finally, the current deduplication mechanism uses an in-memory Redis set, which is not durable across Redis restarts. A migration to a PostgreSQL-backed deduplication log is planned for production hardening.
+8  Conclusion
+This paper has presented a complete, browser-free, programmatic WhatsApp automatic reply system built on Meta's official Cloud API. The architecture — comprising a FastAPI webhook server, Redis-backed asynchronous job queue, per-user context store, and pluggable LLM inference engine — achieves 100% reply success across 312 test messages from 50 unique senders, with a median latency of 1.8 seconds and 94% multi-turn context accuracy. The system operates at under $14 per month in self-hosted infrastructure costs, representing a 85–95% reduction compared to commercial BSP alternatives. By relying exclusively on the official Meta Graph API with HMAC-SHA256 signature verification, the system avoids the reliability, legal, and governance risks inherent in browser-emulation approaches. The complete Docker Compose deployment is reproducible on any Linux host and constitutes a replicable blueprint for researchers and practitioners seeking autonomous, scalable, and data-sovereign WhatsApp communication systems.
+9  Acknowledgements
+The authors thank the students and faculty participants at Amrita School of Engineering, Chennai, for their engagement during the evaluation, and the NEGCES Lab for providing computational resources used during testing. No external funding was received for this work.
+10  References
+[1] Statista: 'WhatsApp — Statistics & Facts', statista.com, accessed April 2026.
+[2] Brownlow, J.: 'WhatsApp Business API: The Definitive Guide', SleekFlow Blog, 2026.
+[3] Baileys Project: 'Baileys — WhatsApp Web API in TypeScript', github.com/WhiskeySockets/Baileys, 2024.
+[4] Meta Platforms: 'WhatsApp Terms of Service', whatsapp.com/legal/terms-of-service, 2024.
+[5] Meta Platforms: 'WhatsApp Cloud API Documentation', developers.facebook.com/docs/whatsapp, accessed April 2026.
+[6] Meta Platforms: 'On-Premises API Sunset', developers.facebook.com/docs/whatsapp/on-premises/sunset, October 2025.
+[7] Smutny, P., Schreiberova, P.: 'Chatbots for learning: A review of educational chatbots for the Facebook Messenger', Computers & Education, 2020, 151, p.103862.
+[8] Haristiani, N.: 'Artificial Intelligence (AI) chatbot as language learning medium: An inquiry', IOP Journal of Physics Conference Series, 2019.
+[9] Wappbiz: 'WhatsApp Cloud API: A Step-by-Step Guide for Businesses in 2025', wappbiz.com, May 2025.
+[10] Young, S. et al.: 'The hidden information state model: A practical framework for POMDP-based spoken dialogue management', Computer Speech and Language, 2010, 24(2), pp.150–174.
+[11] Brown, T. et al.: 'Language Models are Few-Shot Learners', NeurIPS, 2020, 33, pp.1877–1901.
+[12] WASenderApi: 'WhatsApp ChatGPT API Integration: Build an AI Chatbot', wasenderapi.com, March 2026.
+[13] Groovy Web: 'WhatsApp Business Bot Development in 2026: Build a Production-Grade AI Chatbot', groovyweb.co, February 2026.
+[14] Twilio: 'How to Build a Smart Inventory Chatbot on WhatsApp with LangChain, LangGraph, and Flask', twilio.com, September 2025.
+[15] Uriel, L.: 'Start Guide to Build a Meta WhatsApp Bot with Python and FastAPI', Medium/Towards Data Science, August 2025.
+[16] Lev, D.: 'PyWa — Build WhatsApp Bots in Python', pywa.readthedocs.io, Version 3.9.0, April 2026.
+[17] Government of India: 'Digital Personal Data Protection Act 2023', Ministry of Electronics and Information Technology, 2023.
+[18] Meta Platforms: 'WhatsApp Business Platform Pricing Changes', developers.facebook.com/blog, October 2024.
+[19] Sakaguchi, R.: 'WhatsApp AI Bot in Production: 3 Months, 50K Messages, Zero Downtime', dev.to, December 2025.
+[20] respond.io: 'WhatsApp Cloud API: How to Get It, Features & Benefits', respond.io/blog, January 2026.

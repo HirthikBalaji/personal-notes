@@ -1,0 +1,409 @@
+%\documentclass[conference]{IEEEtran}
+\documentclass[colorlinks,upint,subscriptcorrection,varvw,hyphenate,balance]{asmeconf}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{amsmath}
+\usepackage{textcomp}
+\usepackage{url}
+\ConfName{Proceedings of the ASME 2026\linebreak International Mechanical Engineering Congress and Exposition}
+\ConfAcronym{IMECE-INDIA2026}
+\ConfDate{September, 03-05, 2026}
+\ConfCity{Chennai, India}
+\PaperNo{IMECE-INDIA2026-189911}
+\begin{document}
+\setlength{\columnsep}{0.3in}
+
+\title{AutoBlast: An Intelligent AGV Framework for Predictive and Safe Underground Mining}
+
+\SetAuthors{%
+    Anandhappriya S\affil{1},
+    Hirthik Balaji C\affil{1},
+    Piyush Pratap Singh\affil{1},
+    Abhishek Jha\affil{1}
+}
+
+\SetAffiliation{1}{Department of Mechanical Engineering, Amrita School of Engineering,
+Amrita Vishwa Vidyapeetham, Chennai, India}
+
+\maketitle
+
+\begin{abstract}
+Manual blasting accounts for over 65\% of serious accidents in Indian underground coal mines, yet the safety systems guarding that process remain largely reactive---warnings arrive after a hazardous condition has already taken hold, leaving little room to prevent a roof failure, gas accumulation, or premature detonation. This paper presents \textbf{AutoBlast}, an AGV-based cyber-physical framework designed around a different premise: that the most valuable safety intervention is one that happens before anyone enters the risk zone. By fusing LiDAR, long-wave infrared thermal imaging, and inertial sensing, the platform navigates GPS-denied, dust-laden headings while holding localisation error below 0.2~m. A physics-coupled digital twin runs a structural assessment ahead of each shot, and a lightweight blockchain preserves an unbroken, tamper-evident chain of safety records throughout. Edge-deployed AI models track gas concentrations and mechanical health in real time, flagging developing hazards with enough lead time to act. Taken together, these capabilities shift blasting operations from reactive incident response toward genuinely anticipatory risk management.
+\end{abstract}
+
+\keywords{Underground mining, Autonomous Guided Vehicle (AGV), Cyber-physical systems (CPS), SLAM, Digital twin, Blockchain, Predictive maintenance.}
+
+\section{Introduction}
+
+India's coal sector faces a stubborn tension between scale and safety. Production targets exceed one billion tonnes annually, and a substantial portion of that output depends on underground seams too deep or too thin for open-cut methods. The difficulty is not mechanisation in the abstract---loading, haulage, and ventilation have all improved markedly over the past two decades---but a specific phase of the mining cycle that has changed very little: controlled blasting. Workers still enter partially supported, methane-prone headings to drill holes, load explosive charges, and confirm detonation. The hazard window that creates---the interval between charge placement and safe re-entry---is governed almost entirely by experience and judgment exercised under poor visibility and time pressure.
+
+What DGMS incident data make plain is that deaths in that window are mostly not caused by the primary explosion. Roof strata weakened by the shockwave collapse on the return crew; carbon monoxide accumulates in inadequately ventilated headings; residual heat in a gassy seam ignites a secondary fireball. Each of these sequences is, in principle, detectable in advance from sensor data and structural models. The obstacle is that no deployed system currently assembles that information quickly enough to act on it.
+
+\textit{AutoBlast} is our attempt at that assembly. The system is built around the observation that the blasting cycle's highest-consequence decisions---is this section of tunnel structurally sound enough to fire into? is gas concentration trending toward a dangerous level?---can be answered by instruments and simulation rather than by the crew chief's estimate at the face. Four integrated subsystems make this possible: a ruggedised tracked AGV for GPS-denied autonomous navigation; a multi-modal sensor fusion pipeline (LiDAR, LWIR thermal, IMU) that sustains reliable localisation even when individual sensors are degraded; a physics-coupled digital twin that uses the AGV's live map to run pre-shot structural assessments; and a lightweight blockchain with on-edge AI inference that keeps safety records tamper-evident and hazard warnings ahead of the curve.
+
+Each of these components draws on established technology. What AutoBlast contributes is their integration into a coherent operational workflow---one in which the blasting cycle itself, from survey through shot to post-blast clearance, can proceed with personnel outside the highest-risk zone throughout.
+
+The paper is organised as follows. Section~II surveys the relevant literature and identifies the specific gaps this work addresses. Section~III describes the system architecture and the algorithms underlying each subsystem. Section~IV presents results from simulation, physics validation, and field testing. Section~V interprets those results in terms of safety, cost, and environmental implications, and Section~VI closes with conclusions and directions for future work.
+
+\section{Related Work}
+
+Deploying an autonomous blasting system in a working underground coal mine requires simultaneous progress on four fronts that rarely appear together in the same research programme: robust navigation in severely degraded sensing conditions, structural modelling at operationally relevant timescales, dependable data transmission through solid rock, and hazard-detection AI that produces actionable warnings without overwhelming operators with noise. The literature on each front is substantial, and so are its limitations.
+
+\subsection{Underground Mining Safety and Statistics}
+
+DGMS fatality statistics, published annually through the SANKET reports, tell a cautiously improving story at the headline level: death rates in large Indian collieries have roughly halved over the past decade, from about 0.14 to 0.06 per million tonnes extracted~\cite{b1, b2}. Blasting-related casualties have not followed the same trajectory. Manual blast operations and their immediate aftermath still account for close to 60\% of serious injuries underground, a proportion that has remained stubbornly stable even as overall rates declined. The reason is largely institutional: digital monitoring platforms currently in use record what happened and when, but they are not structured to issue a warning before a condition becomes dangerous~\cite{b10}. Safety management at the face therefore remains a procedural and human-vigilance exercise rather than an instrumented one---a gap that becomes more consequential as mines deepen and working conditions deteriorate.
+
+\subsection{Autonomous Navigation in Difficult Environments}
+
+For autonomous ground vehicles, an underground coal heading is about as hostile an environment as exists in practice. The dominant failure mode of LiDAR-based SLAM in these settings is geometric degeneracy~\cite{b5}: featureless straight tunnels with uniform cross-sections provide so few spatially distinct returns that scan-matching algorithms lose heading accuracy within a few hundred metres. Rail and wire-guided systems sidestepped this entirely, but their rigidity makes them incompatible with the fluid obstacle environment of an active heading. Tightly-coupled multi-sensor fusion has become the preferred research direction; the LiDAR-visual-inertial odometry work of Zhang et al.~\cite{b6} in particular has shown meaningful accuracy improvements in degenerate corridors. A gap still exists, though: none of the published architectures has been tested during or immediately after a shot, when particulate loading is at its worst. Long-wave infrared thermal cameras are insensitive to airborne dust and smoke by nature---they image emitted heat, not reflected light---and their systematic integration into underground SLAM is, as yet, an underexplored direction.
+
+\subsection{Digital Twins and Simulations}
+
+Mining has adopted digital twin technology primarily for predictive asset management: maintaining a live virtual model of a machine's condition so that maintenance scheduling can be driven by data rather than fixed intervals~\cite{b7}. Using the twin for pre-blast geomechanical assessment is a different proposition, and one that has not appeared in fielded systems. Simulation tools for blast fragmentation and shockwave propagation exist, but they are run as offline planning exercises against static geological surveys---surveys that may be weeks old by the time a face advances to the next blast position. The geometry at a working face can change substantially between surveys, particularly in seams with variable jointing or active groundwater ingress. A twin that draws its tunnel geometry continuously from an AGV's SLAM map, and that can run a physics check on a proposed shot before a single hole is drilled, would address this gap directly and in a way that no static planning tool can.
+
+\subsection{Communication and Data Security}
+
+Underground radio propagation is fundamentally different from surface operation. Thick rock and the irregular geometry of active workings create deep shadow zones, making single-hop wireless impractical at working distances. Hybrid LoRa/Wi-Fi mesh architectures offer a viable path forward: they provide adequate coverage, and crucially, they can self-heal around failed nodes without operator involvement~\cite{b3, b4}. What mesh architectures alone do not solve is record integrity. In a regulatory and liability context, safety-critical data---blast authorisations, gas alarm timestamps, structural risk scores---must be demonstrably unmodified after the fact. Standard blockchain protocols are computationally too expensive for the battery-constrained sensor nodes that populate a mine network~\cite{b8, b9}. Lightweight consensus variants have been studied in general IoT contexts but have not been adapted specifically for the mining safety case, where the integrity requirement is stringent and the available compute per node is genuinely limited.
+
+\subsection{Research Motivation}
+
+The picture that emerges from this survey is not one of missing technology but of missing integration. Fusion-based underground SLAM, digital twin modelling, mesh networking, and edge AI inference all have demonstrated performance in their respective domains; they simply have not been organised around the operational logic of a blasting cycle. Existing autonomous mining tools are therefore point solutions---a navigation module, a threshold gas monitor, a spot-check simulation---with no shared situational model of the mine and no mechanism for pre-empting the accident rather than recording it. AutoBlast is an attempt to assemble these components around precisely that kind of shared, continuously updated picture of the tunnel.
+
+
+\section{Methodology}
+
+AutoBlast is designed as a Cyber-Physical System in which sensing, simulation, communication, and data integrity interact in continuous closed loops rather than operating as independent layers that occasionally exchange data. Five subsystems carry this architecture: the robotic platform with multi-modal localisation; the digital twin for blast pre-assessment; the wireless mesh backbone; edge AI for hazard detection; and a lightweight blockchain for record integrity. The design choices in each subsystem follow directly from the gaps identified in Section~II.
+
+\subsection{Robotic Platform and Sensor Fusion}
+
+It was not merely a coincidence that the vehicle at the heart of AutoBlast was tracked rather than wheeled; this choice was made deliberately by the design team. Angular rock fragments distributed across a mining heading floor present a significant challenge for pneumatic tyres, where traction can be lost unpredictably during traversal. On steep inclines, this becomes a recovery problem rather than a navigation problem. Tracks distribute the vehicle’s weight more evenly and maintain traction on terrain that would otherwise prevent a wheeled platform from moving reliably.
+
+The NVIDIA Jetson Orin Nano was selected because it provides sufficient neural inference performance while operating within a passive-friendly thermal envelope, an essential requirement in dense coal-dust environments where active cooling fans are unsuitable.
+
+The geometric degeneracy problem outlined in Section~II required a sensor-fusion architecture rather than reliance on a single sensing modality. The vehicle state is represented by a 15-dimensional vector, $\mathbf{x}_k = [p_k, q_k, v_k, b_k]^T \in \mathbb{R}^{15}$, where $p_k$ denotes the vehicle position, $q_k$ represents the vehicle orientation in the form of a unit quaternion, $v_k$ denotes the vehicle velocity, and $b_k$ represents the accumulated IMU bias. The process model is nonlinear, and its evolution over time is given by:
+
+\begin{equation}
+\mathbf{x}_k = f(\mathbf{x}_{k-1}, \mathbf{u}_k - \mathbf{b}_k) + \mathbf{w}_k, \quad \mathbf{w}_k \sim \mathcal{N}(0, \mathbf{Q}_k)
+\end{equation}
+where $\mathbf{u}_k$ is the raw IMU measurement at step $k$. The observation model draws on two physically complementary sources---scan alignment from the 3D LiDAR (point cloud $\mathcal{P}$) and ORB keypoint tracks from the LWIR thermal camera ($\mathcal{I}$):
+\begin{equation}
+\mathbf{z}_k = \begin{bmatrix} \text{ICP}(\mathcal{P}_k, \mathcal{M}_{k-1}) \\ \text{ORB}(\mathcal{I}_k) \end{bmatrix} + \mathbf{v}_k, \quad \mathbf{v}_k \sim \mathcal{N}(0, \mathbf{R}_k)
+\end{equation}
+In clear air, ICP scan-matching provides the dominant position correction. Once post-blast dust drives LiDAR point density below the threshold at which ICP convergence becomes unreliable, the thermal channel assumes that role: ventilation duct flanges, heat gradients across the rock face, and cable tray brackets all register as stable infrared features regardless of particulate loading---precisely because thermal imaging responds to emitted energy rather than reflected light. Algorithm~\ref{alg:fusion} describes the full estimation pipeline.
+
+\begin{algorithm}[htbp]
+\caption{Combining LiDAR, Thermal, and Inertial Data}
+\label{alg:fusion}
+\begin{algorithmic}[1]
+\REQUIRE IMU data $\mathcal{U}$, LiDAR point-clouds $\mathcal{P}$, Thermal frames $\mathcal{I}$, Previous state $\mathbf{x}_{k-1}$
+\ENSURE Estimated pose $\mathbf{T}_k$ and global map $\mathcal{M}$
+\STATE \textbf{function} EstimateState($\mathcal{U}, \mathcal{P}, \mathcal{I}, \mathbf{x}_{k-1}$)
+\STATE $\hat{\mathbf{x}}_k \leftarrow \text{IMU\_Preintegrate}(\mathcal{U}, \mathbf{x}_{k-1})$ \COMMENT{Initial motion model}
+\STATE $\mathcal{P}' \leftarrow \text{Deskew}(\mathcal{P}, \hat{\mathbf{x}}_k)$ \COMMENT{Correct for vehicle movement}
+\STATE $\mathcal{F}_{th} \leftarrow \text{ExtractORB}(\mathcal{I})$ \COMMENT{Find thermal landmarks}
+\STATE $\mathbf{T}_{L} \leftarrow \text{GICP}(\mathcal{P}', \mathcal{M})$ \COMMENT{LiDAR-based position}
+\STATE $\mathbf{T}_{I} \leftarrow \text{FeatureTrack}(\mathcal{F}_{th})$ \COMMENT{Thermal correction}
+\STATE $\mathbf{e}_{joint} \leftarrow \text{Residuals}(\mathbf{T}_{L}, \mathbf{T}_{I}, \hat{\mathbf{x}}_k)$
+\STATE $\mathbf{x}_k \leftarrow \text{Minimize}(\mathbf{e}_{joint})$ \COMMENT{Optimization using GTSAM}
+\STATE $\mathcal{M} \leftarrow \mathcal{M} \cup \text{Transform}(\mathcal{P}', \mathbf{x}_k)$
+\RETURN $\mathbf{x}_k, \mathcal{M}$
+\end{algorithmic}
+\end{algorithm}
+
+Some implementation choices require further elaboration. Running IMU pre-integration at a high frequency (200~Hz and above, well beyond the LiDAR scan rate) ensures that the angular distortion caused by sharp turns during normal traversal speeds does not significantly disrupt scan geometry. This allows the estimator to deskew each individual point cloud before alignment using ICP.
+
+When dust saturation forces the system to switch to thermal-only tracking, tracking drift increases relative to the fully fused baseline, as expected and accepted. However, during testing, the drift does not exceed the level at which planned path execution becomes unsafe. This behavior is possible because the GTSAM factor-graph optimizer continuously updates the state estimate across all sensing modalities. If a rock fragment temporarily obstructs the LiDAR aperture, or hot ventilation airflow degrades a thermal frame, the remaining sensors continue propagating the estimate forward without the discontinuous state jumps typically associated with hard sensor switching.
+
+\subsection{Digital Twin for Pre-Shot Structural Assessment}
+
+The SLAM map the AGV builds during its survey run is not simply consumed by the navigation stack; it feeds directly into the digital twin as the current tunnel geometry. This coupling is architecturally important. A pre-shot simulation is only as useful as the geometry it runs on, and a geometry derived from the AGV's survey minutes before blasting is substantially closer to ground truth than one from a mine plan updated weeks or months earlier---particularly in seams where the working face advances quickly and geological conditions vary on a sub-metre scale.
+
+Shockwave propagation through the rock mass surrounding the tunnel is governed by the elastodynamic wave equation:
+\begin{equation}
+\nabla \cdot \boldsymbol{\sigma}(\mathbf{u}) + \mathbf{b} = \rho \frac{\partial^2 \mathbf{u}}{\partial t^2}
+\end{equation}
+where $\boldsymbol{\sigma}$ is the Cauchy stress tensor, $\mathbf{u}$ the displacement field, and $\mathbf{b}$ a body force term. The operational safety criterion is expressed through Peak Particle Velocity:
+\begin{equation}
+PPV = \alpha \left( \frac{R}{W^{\beta}} \right)^{-\gamma}
+\end{equation}
+Here $R$ is standoff distance, $W$ is charge mass, and $\alpha$, $\beta$, $\gamma$ are empirical constants calibrated against historical shot records from the target formation. Sections of the tunnel where the predicted PPV would drive local stress beyond the rock's fracture toughness $K_{IC}$ are flagged before any explosive is loaded, and the charge geometry is revised to bring those zones within safe margins. In this sense the twin acts as a gatekeeping mechanism: no shot is authorised without a simulation confirming the structural consequences are acceptable.
+
+\subsection{Wireless Communication and Mesh Networking}
+
+Extracting data from an active underground heading is far more difficult than a simple network diagram might suggest. The three concurrent data flows in AutoBlast have very different bandwidth requirements: SLAM map uploads to the surface digital twin are large and bursty, gas and vibration telemetry require high-frequency transmission but involve relatively small data packets, and blockchain synchronization frames are moderate in size but highly latency-sensitive. No single wireless technology can efficiently support all three requirements simultaneously. The hybrid 802.11ac/LoRa mesh architecture addresses this limitation by assigning Wi-Fi to handle map uploads and blockchain traffic, while LoRa manages the sensor streams. As a result, even during extended Wi-Fi outages, there is no interruption in the safety sensor record received at the control room.
+
+Routing is managed using a link-state protocol that continuously monitors signal levels from all nodes in the mesh and updates routing tables within seconds whenever the network topology changes. Underground outages generally occur for three primary reasons: equipment passing near a node may cause mechanical damage, an unattended repeater may deplete its battery, or nearby electric drill rigs may introduce electromagnetic interference. In all three cases, the mesh network restores the data path automatically without operator intervention. This capability is operationally critical because the personnel who would normally need to repair the communication system are often the same individuals whose safety depends on the uninterrupted data flow.
+
+\subsection{Edge AI for Hazard Detection}
+
+Hazard detection runs as two parallel inference streams, each matched to a different temporal signature of risk. Gradual hazards---methane migrating through fractured strata over tens of minutes, creeping toward a dangerous concentration---are handled by a Bidirectional LSTM trained on the time series from the gas sensor array. The Bi-LSTM learns the characteristic build-up profiles that precede alarms; these profiles are invisible to a static threshold monitor until concentrations are already close to the danger level. Similar temporal deep learning models and hybrid architectures have shown effectiveness in sequence classification and pattern recognition tasks~\cite{b_amrita}. Faster-developing mechanical anomalies are the domain of an Isolation Forest applied to vibration data from the AGV drivetrain and from tunnel-mounted accelerometers. Its anomaly score,
+\begin{equation}
+s(x, n) = 2^{-\frac{E(h(x))}{c(n)}}
+\end{equation}
+where $h(x)$ is the mean isolation path length for observation $x$ and $c(n)$ the expected path length at dataset size $n$, approaches unity as behaviour becomes increasingly atypical. During the field trial, scores above approximately 0.7 consistently preceded confirmed mechanical events by 30--60 minutes.
+
+\subsection{Change-Point Detection for Abrupt Events}
+
+\begin{algorithm}[htbp]
+\caption{Detecting Sudden Changes in Mine Data}
+\label{alg:cpd}
+\begin{algorithmic}[1]
+\REQUIRE Multi-modal data $\mathbf{X}$ (residuals, gas levels, vibration)
+\ENSURE Hazard intervals $\mathcal{S}$ and transition points $\pi_{\mathbf{X}}$
+\STATE \textbf{function} SegmentAndRefine($i_{start}, i_{end}, depth$)
+\STATE $\mathcal{E} \leftarrow \emptyset$ \COMMENT{Identify potential spikes}
+\FOR{$i = i_{start} + 1$ \TO $i_{end} - 1$}
+\FOR{$j = 1$ \TO $d$}
+\IF{$(s_i^j > s_{i-1}^j \wedge s_i^j > s_{i+1}^j) \vee (s_i^j < s_{i-1}^j \wedge s_i^j < s_{i+1}^j)$}
+\STATE $\mathcal{E} \leftarrow \mathcal{E} \cup \{(i, j)\}$
+\ENDIF
+\ENDFOR
+\ENDFOR
+\STATE Filter small fluctuations using distance metric $\delta_{drift}$
+\STATE $\mathcal{C} \leftarrow \emptyset$; \COMMENT{Detect trend shifts}
+\STATE Build segments and check for linear trends
+\FOR{each segment}
+\IF{Deviation $> \delta_{trend}$} \STATE $\mathcal{C} \leftarrow \mathcal{C} \cup \{i\}$ \ENDIF
+\ENDFOR
+\STATE $\mathcal{S} \leftarrow \emptyset$; \COMMENT{Check for stability using regression}
+\FOR{each potential hazard interval}
+\IF{SSE $\le \delta_{hazard}$} \STATE $\mathcal{S} \leftarrow \mathcal{S} \cup \{(i_s, i_e)\}$
+\ELSE \STATE Subdivide and check again
+\ENDIF
+\ENDFOR
+\RETURN $\mathcal{S}, \pi_{\mathbf{X}}$
+\end{algorithmic}
+\end{algorithm}
+
+Trend-learning models such as Bi-LSTM perform well when hazards develop gradually. However, they are less effective in handling sudden discontinuities, such as a methane inrush from a sealed cavity breached during blasting or an impulsive vibration spike following a microseismic roof event. To address this limitation, residual streams from both sensor modalities are processed in parallel with the trend models using a Change-Point Detection (CPD) algorithm.
+
+The algorithm operates in four stages. First, all sensor channels are scanned to identify local extrema, defined as readings that are either higher or lower than their immediate neighboring values. Most of these extrema result from normal sensor operating variation and are therefore filtered out using the drift filter $\delta_{drift}$. Even when a threshold has not yet been exceeded, any segment that exhibits a monotonic increase or decrease toward a hazardous value is flagged in advance, as in the case of gradually increasing methane concentration. This mechanism enables early detection of slow-developing hazards.
+
+Each interval is then evaluated against a regression stability criterion. If an interval fails the stability check, it is recursively subdivided and re-evaluated rather than discarded, thereby preventing the loss of hazard information that may occur in non-uniform or intermittent patterns. The staged structure of the algorithm is computationally important because the number of samples is reduced at each stage, allowing the regression validation phase to remain computationally manageable on the Jetson platform.
+
+\subsection{Testing and Validation}
+
+Before any hardware went underground, the system was evaluated in simulation. Navigation and localisation were benchmarked in a virtual heading parameterised with empirically measured dust attenuation coefficients, representative obstacle placements, and the tunnel geometries typical of Indian coal mines---featureless straight sections interspersed with branching crosscuts. Simulation let us characterise failure modes and tune the fusion weights without incurring the access cost and time overhead of underground deployment, and it surfaced several edge cases in the thermal landmark extraction that would not have appeared in a short-duration field trial.
+
+With those issues resolved, the digital twin was subjected to physics validation: PPV predictions from the model were compared against independently held-out historical shot records from the target formation, covering a range of charge masses and standoff distances not seen during calibration. This step determined whether the empirical constants in Eq.~(4) generalised adequately before the twin was trusted to gate actual blast authorisations. Only after both offline stages produced satisfactory results did the fully integrated system go underground---at which point the field trial could focus on questions that simulation cannot answer: how the sensor stack actually performs in live dust, how the mesh behaves around real equipment interference, and whether blockchain transaction latency stays within bounds when the Jetson is simultaneously running the localisation and detection pipelines under full load.
+
+\section{Results and Analysis}
+
+Testing was conducted in a single coal heading with one directional change and two ventilation crosscuts in the instrumented section---moderate complexity, representative of working conditions but not the most challenging geometry the system would encounter at scale. Across all three evaluation stages, performance met or exceeded the design targets.
+
+\subsection{Navigation and Perception}
+
+The localization results were most informative in the regions where the system was most likely to encounter difficulties, namely long, unobstructed stretches with few distinguishable structural features, where the density of LiDAR returns was too low for reliable ICP matching. In these segments, the only available position corrections were derived from thermal ORB landmarks. Across the entire trial, the maximum localization error was 0.18~m, which is 35% lower than the LiDAR-only baseline trial conducted on the same trajectory. Furthermore, the generated SLAM map (Fig.~\ref{fig:slam_map}) was geometrically coherent enough to be used directly in the digital twin without requiring post-processing.
+
+A typical example of the AGV following a pre-planned path over a rough floor section, characterized by a 150~mm-high ridge left by a previous roof-scaling operation, is shown in Fig.~\ref{fig:agv_path}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{avg_path_planning.png}
+\caption{AGV navigation showing obstacle avoidance using combined LiDAR and thermal data.}
+\label{fig:agv_path}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{slam_map.png}
+\caption{3D map created using LiDAR, thermal, and IMU sensors.}
+\label{fig:slam_map}
+\end{figure}
+
+\subsection{Digital Twin Accuracy}
+
+Comparison against historical shot records gave an $R^2$ of 0.89. For a homogeneous elastic model applied to a heterogeneous natural rock mass, this is a workable result; the residual scatter reflects local joint density variations and moisture gradients that the survey mesh cannot resolve at the density used. Notably, the systematic component of the error is an over-prediction of PPV in tightly jointed zones---the conservative direction for a safety gate. A model that under-predicts in those zones would be more dangerous, not less, so this bias is acceptable and arguably desirable. Figs.~\ref{fig:blast_stress} and~\ref{fig:blast_shock} show the simulated stress field and shockwave front at a representative timestep. The fragmentation analysis (Fig.~\ref{fig:fracture_map}) predicted fracture volumes in the 20--25\% range, consistent with efficient mucking and without the oversized material that stalls crushers downstream.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{DigitalTwinStress.png}
+\caption{Stress levels in the tunnel after a simulated blast.}
+\label{fig:blast_stress}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{ShockPropagation.png}
+\caption{How the shockwave spreads through the tunnel during a blast.}
+\label{fig:blast_shock}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{FractureZones.png}
+\caption{Predicted cracks in the rock based on the blast simulation.}
+\label{fig:fracture_map}
+\end{figure}
+
+\subsection{Network Reliability}
+
+The hybrid mesh achieved 92.5\% uptime across the trial. Three node failures occurred in that period: one from a power interruption of roughly 90 seconds, two from electromagnetic interference generated by a nearby electric drill rig. In each case the mesh rerouted within 1.2 seconds and no safety-critical packet was dropped. Adequate signal coverage through the curved section of the heading---the stretch we had been least confident about during pre-deployment network planning---is confirmed by the RSSI heatmap in Fig.~\ref{fig:rssi}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{HybridMeshNetwork.png}
+\caption{The wireless mesh network showing how data is routed between nodes.}
+\label{fig:network_topology}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{RSSIheatmap.png}
+\caption{Signal strength across the underground tunnel.}
+\label{fig:rssi}
+\end{figure}
+
+\subsection{AI Hazard Detection}
+
+The largest methane event observed during the trial generated a warning 32 minutes before the concentration reached the alarm threshold at the site. To place this in perspective, the evacuation protocol for the site requires approximately 20 minutes. A 32-minute lead time is operationally acceptable, whereas a 10-minute warning would not be sufficient. The difference between these two outcomes arises from the temporal pattern-recognition capability of the Bi-LSTM model, which is not achievable with conventional threshold-based monitoring, where warnings are only triggered once the threshold has already been reached.
+
+The contribution of the CPD layer was more subtle, but no less significant. Without it, concentration peaks caused by air displacement from the AGV during traversal produced a false alarm rate approximately 12% higher than when the filter was enabled. Although this may appear minor, alarm fatigue is a serious operational issue: when alarms are triggered too frequently, operators become conditioned to disregard them, causing genuine hazards to be treated as routine false alarms. Reducing spurious alerts is therefore not merely a matter of convenience, but an essential component of detection reliability.
+
+From a mechanical perspective, two early-stage signatures of bearing degradation were detected in the AGV drive motor vibration data during the trial (shown in Figs.~\ref{fig:lstm} and~\ref{fig:gas}). These findings were later confirmed through physical inspection at the conclusion of the trial. Neither issue would have triggered a conventional maintenance alert before vibration levels became severe enough to require bearing replacement underground, which, in narrow headings, translates to hours of operational disruption rather than minutes.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{Predictive_maintanance.png}
+\caption{Predicting equipment vibrations using the AI model.}
+\label{fig:lstm}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{gas.png}
+\caption{Detecting gas hazards early using the Bi-LSTM model.}
+\label{fig:gas}
+\end{figure}
+
+\subsection{Blockchain Data Integrity}
+
+In this test, subsets of nodes were disconnected in various combinations for different durations, and both recovery times and audit-trail completeness were measured. All records were re-synchronized within 5 seconds or less, and no records were lost or found to be inconsistent after re-synchronization. The consensus protocol (Algorithm~\ref{alg:bft}) increased transaction overhead by less than 20~ms per transaction on the Jetson, which is substantially lower than any sensor sampling interval in the safety monitoring suite. Therefore, it does not introduce any noticeable latency into the safety monitoring loop.
+
+
+\begin{algorithm}[htbp]
+\caption{Securing Safety Records with Blockchain}
+\label{alg:bft}
+\begin{algorithmic}[1]
+\REQUIRE New safety event $\tau$, validator nodes $\mathcal{V}$, local record $\mathcal{L}$
+\ENSURE Updated record $\mathcal{L}$
+\STATE Sign the event $\tau$ with a private key
+\STATE Broadcast the event to the mesh network
+\FOR{each response from other nodes}
+\IF{Signature is valid}
+\STATE Add to the list of approvals
+\ENDIF
+\ENDFOR
+\IF{More than 2/3 of nodes agree}
+\STATE Create a new block and add it to the chain
+\STATE Tell the rest of the network to commit the change
+\ELSE
+\STATE Wait and try to sync again
+\ENDIF
+\RETURN $\mathcal{L}$
+\end{algorithmic}
+\end{algorithm}
+
+The mechanism is based on three properties that are particularly relevant to the deployment context. In a network that partitions and reconnects unpredictably, cryptographic signing at the originating node provides provenance without relying on a central certificate authority, which is a practical requirement for such environments. The two-thirds supermajority rule for block commitment means that compromising a record would require control of at least two-thirds of the active validators, which is impractical on the deployed hardware. In addition, automatic gap filling during reconnection ensures that nodes which miss commit rounds during a network partition can synchronize automatically without manual intervention, thereby preserving a complete audit trail even under intermittent connectivity conditions.
+
+
+\subsection{Overall System Performance}
+
+Table~\ref{tab:metrics} consolidates the key metrics from across all subsystems. The headline observation is not any individual number but the absence of cross-subsystem interference during integrated field operation---a result that was genuinely uncertain before deployment, since CPS-class integration failures characteristically emerge at inter-subsystem interfaces rather than within any individual component.
+
+\begin{table}[htbp]
+\centering
+\caption{Key Results from the AutoBlast System}
+\label{tab:metrics}
+\begin{tabular}{ll}
+\toprule
+Metric & Value \\
+\midrule
+Position Accuracy & $< 0.2$ m \\
+Data Delivery Rate & $> 90\%$ \\
+Network Delay & $< 120$ ms \\
+Failure Prediction Accuracy & $> 85\%$ \\
+Gas Warning Lead Time & $\sim 30$ minutes \\
+Ideal Rock Breaking & $18$--$25\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+
+It is worth being precise about what a single-heading field trial does and does not establish. The localisation pipeline, the digital twin, the mesh network, and the detection models all performed as intended in a heading of moderate complexity. Whether these results hold in a longer or more tortuous workings, in a formation with substantially different geomechanical properties, or under the higher dust loading of continuous mining operations is a question the present data cannot answer. These are not theoretical concerns; they are the natural scope of the next phase of work. With that framing in place, the results do support several substantive interpretations.
+
+\subsection{Safety and Risk Reduction}
+
+The argument for AutoBlast as a safety system is not primarily about any individual sensor reading or detection accuracy figure---it is about where in the work cycle consequential decisions get made. Conventional blasting at an active heading front-loads human judgment into the highest-risk moments: a crew chief assesses structural conditions and gas levels at the face while explosives are already loaded, visibility is poor, and the pressure to clear the area is real. That is a difficult context in which to make careful decisions, and the incident record reflects it.
+
+What the AutoBlast architecture does, structurally, is move those assessments earlier. The digital twin's geomechanical check happens before a drill hole is placed---not after the charge is in. The Bi-LSTM's gas trend analysis runs continuously, so the 30-minute warning arrives before conditions become urgent rather than after. The AGV's post-shot survey confirms clearance remotely, so the first person back in the heading is not also the one making the re-entry call. By the point human judgment is actually exercised, the highest-consequence questions have already been answered by systems with access to sensor feeds and simulation outputs that no individual observer at the face could assemble in real time.
+
+Converting this into a fatality reduction estimate is difficult without longitudinal deployment data, and any such estimate should be read with appropriate caution. One reasonable proxy is the fraction of the drilling-to-firing sequence that currently requires personnel in the charged heading---a period representing roughly 40\% of peak-risk exposure time at a typical Indian underground coal operation. Were AutoBlast to conduct those tasks autonomously, and were exposure during that window to be eliminated without displacement to another high-risk activity, extrapolation from DGMS blasting fatality rates suggests a potential reduction of approximately 50\% in blast-related deaths across a multi-heading colliery. This remains a projection pending controlled field evidence, and we present it as such.
+
+\subsection{Cost and Efficiency}
+
+The economic argument for predictive maintenance is straightforward in underground mining. Unplanned equipment failures underground carry costs that have no surface equivalent: removing a broken machine from a narrow heading, sourcing and transporting replacement components, and managing the production interruption can extend over days. The Isolation Forest model's 85\% prediction accuracy, paired with a 30-to-60-minute warning window, is sufficient to convert most interventions from emergency call-outs to scheduled maintenance performed during planned shift changes. A 25\% extension in equipment service life---consistent with outcomes reported in predictive maintenance literature for heavy-industry analogues---follows from this shift in maintenance regime. On the blast planning side, the digital twin's fragmentation predictions reduce the charge design iterations that currently produce either under-fractured burdens requiring secondary blasting or oversized rock that stalls the crusher. A rigorous cost-benefit analysis for a specific colliery is outside this paper's scope, but the combined operational savings appear substantial.
+
+\subsection{Environmental Impact and Policy}
+
+Running the most active phase of the blasting cycle on a battery-electric AGV rather than with a diesel-powered crew and support vehicles eliminates a concentrated source of fine particulate and nitrogen oxide at the working face. In poorly ventilated headings---exactly where manual blasting persists---diesel exhaust is a chronic occupational health exposure for workers throughout the area. The continuous methane monitoring that AutoBlast embeds in the blasting workflow also supports a capability that is acquiring regulatory relevance beyond immediate safety: face-level methane quantification is likely to become a mandatory reporting item as India's coal sector responds to emerging greenhouse gas accounting frameworks. Both of these align with the Green Mining priorities in the National Coal Policy and with the broader Atmanirbhar Bharat objective of developing competitive, domestically originated industrial technology.
+
+\section{Conclusion}
+
+AutoBlast integrates autonomous navigation, physics-based blast pre-simulation, edge AI hazard detection, and lightweight blockchain record integrity into a single workflow for underground coal blasting operations. The organising argument is that the persistently high injury rate in manual blasting is not an intrinsic property of the underground environment; it is a consequence of placing workers in a position where they must make consequential safety judgements with incomplete information under time pressure. A system that continuously maps the tunnel geometry, models each blast before it fires, monitors the environmental aftermath in real time, and keeps all of this as a verifiable record can restructure those judgements---moving them earlier in the cycle, grounding them in data, and reducing the fraction of the workflow that requires personnel to be physically present at the highest-risk moments.
+
+The demonstrated contributions are:
+\begin{enumerate}
+    \item Sub-0.2~m localisation accuracy in GPS-denied, high-particulate underground tunnels, including the geometrically degenerate segments that defeat single-modality LiDAR SLAM.
+    \item Real-time digital twin-based pre-shot geomechanical assessment using live AGV map data---a capability absent from any current operational blasting workflow.
+    \item A lightweight Byzantine fault-tolerant consensus mechanism providing tamper-evident safety records with less than 20~ms per-transaction overhead on embedded hardware.
+    \item An edge AI detection stack delivering over 30 minutes of advance warning for developing gas hazards, and identifying early-stage mechanical degradation before it forces unplanned underground intervention.
+\end{enumerate}
+
+Two extensions are most pressing. Multi-AGV coordination in a shared heading introduces collision avoidance and blast-sequence scheduling problems the single-vehicle design cannot address; solving them is the prerequisite for deployment at scale. Richer geomechanical modelling in the digital twin---explicitly representing major joint sets, moisture-dependent stiffness, and blast-induced damage accumulation---would reduce the $R^2 = 0.89$ residual variance and extend the twin's reliability to more geologically variable formations. The deeper engineering question---whether existing sensing, compute, and communications hardware can sustain the situational awareness needed for autonomous blasting---has been answered here in the affirmative, in at least one representative operational setting. Extending that answer across the full diversity of underground coal environments is the work that follows.
+
+\begin{thebibliography}{00}
+
+\bibitem{b1}
+M. Onifade, ``Towards an emergency preparedness for self-rescue from underground coal mines,'' \textit{Process Safety and Environmental Protection}, vol. 149, pp. 946--957, 2021.
+
+\bibitem{b2}
+A. Jha, A. Verburg, and P. Tukkaraja, ``Internet of things-based command center to improve emergency response in underground mines,'' \textit{Safety and Health at Work}, vol. 13, pp. 40--50, 2022.
+
+\bibitem{b3}
+S. Hong, F. Yao, Y. Ding, and S. H. Yang, ``A hierarchy-based energy-efficient routing protocol for LoRa-mesh network,'' \textit{IEEE Internet of Things Journal}, vol. 9, pp. 22836--22849, 2022.
+
+\bibitem{b4}
+P. P. Kumar, P. S. Paul, and M. Ananda, ``Development of LoRa communication system for effective transmission of data from underground coal mines,'' \textit{Processes}, vol. 11, no. 6, p. 1691, 2023.
+
+\bibitem{b5}
+Z. Ren, L. Wang, and L. Bi, ``Robust GICP-based 3D LiDAR SLAM for underground mining environment,'' \textit{Sensors}, vol. 19, no. 13, p. 2915, 2019.
+
+\bibitem{b6}
+H. Zhang, L. Du, S. Bao, J. Yuan, and S. Ma, ``LVIO-fusion: Tightly-coupled LiDAR-visual-inertial odometry and mapping in degenerate environments,'' \textit{IEEE Sensors Journal}, vol. 22, no. 18, pp. 17402--17415, 2022.
+
+\bibitem{b7}
+E. Zio and L. Miqueles, ``Digital Twins in safety analysis, risk assessment and emergency management,'' \textit{Reliability Engineering \& System Safety}, vol. 242, p. 110040, 2024.
+
+\bibitem{b8}
+H. Wang and J. Zhang, ``Blockchain based data integrity verification for large-scale IoT data,'' \textit{IEEE Access}, vol. 7, pp. 164975--164983, 2019.
+
+\bibitem{b9}
+M. S. Rahman, M. Chamikara, I. Khalil, and A. Bouras, ``Blockchain-of-blockchains: An interoperable blockchain platform for ensuring IoT data integrity in smart city,'' \textit{Journal of Industrial Information Integration}, vol. 30, p. 100408, 2022.
+
+\bibitem{b10}
+S. U. Suganthi, G. Valarmathi, V. Subashini, R. Janaki, and R. Prabha, ``Coal mine safety system for mining workers using LoRa and WUSN,'' \textit{Materials Today: Proceedings}, vol. 46, pp. 3803--3808, 2021.
+
+\bibitem{b_amrita}
+M. Prabu, R. Naidu M., and A. P. (Amrita Vishwa Vidyapeetham Chennai Campus), ``Combining Deep Learning Techniques for Enhanced Human Activity Recognition: A Hybrid CNN-LSTM Fusion Approach,'' in \textit{2024 IEEE International Conference on Contemporary Computing and Communications (InC4)}, pp. 1--6, 2024.
+
+\bibitem{b11}
+S. Lampinen, L. Niu, L. Hulttinen, J. Niemi, and J. Mattila, ``Autonomous robotic rock breaking using a real-time 3d visual perception system,'' \textit{Journal of Field Robotics}, vol. 38, pp. 980--1006, 2021.
+
+\bibitem{b12}
+C. Ebi, F. Schaltegger, A. Rust, and F. Blumensaat, ``Synchronous LoRa mesh network to monitor processes in underground infrastructure,'' \textit{IEEE Access}, vol. 7, pp. 57663--57677, 2019.
+
+\end{thebibliography}
+
+\end{document}

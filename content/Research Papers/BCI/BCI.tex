@@ -1,0 +1,212 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs} 
+\usepackage{geometry}
+\geometry{
+  paper=letterpaper,
+  left=0.75in,
+  right=0.75in,
+  top=0.75in,
+  bottom=1in,
+  includeheadfoot
+}
+\usepackage{subfig}
+
+\usepackage{cite}
+\usepackage{url}
+\begin{document}
+\setlength{\columnsep}{0.3in}
+
+\title{An AI-Driven Framework for Accurate Brainwave Classification in Non-Invasive Brain-Computer Interfaces }
+
+
+\author{
+\IEEEauthorblockN{Hirthik Balaji C}
+\IEEEauthorblockA{\textit{Dept. of Mechanical engineering} \\
+\textit{Amrita School of Engineering,}\\
+\textit{Amrita Vishwa Vidyapeetham}\\
+Chennai, India \\
+ch.en.u4rai24056@ch.students.amrita.edu}
+\and
+\IEEEauthorblockN{Anandhappriya S}
+\IEEEauthorblockA{\textit{Dept. of Mechanical engineering} \\
+\textit{Amrita School of Engineering, }\\
+\textit{Amrita Vishwa Vidyapeetham}\\
+Chennai, India \\
+ch.en.u4rai24053@ch.students.amrita.edu}
+\and
+\IEEEauthorblockN{Piyush Pratap Singh}
+\IEEEauthorblockA{\textit{Department of Mechanical Engineering} \\
+\textit{Amrita School of Engineering}\\
+Amrita Vishwa Vidyapeetham \\
+chennai, India \\
+s\_piyushpratap@ch.amrita.edu}
+}
+\maketitle
+\begin{abstract}
+Brain-Computer Interfaces (BCIs) leveraging electroencephalography (EEG) have revolutionized assistive technologies and expanded human-computer interaction. However, existing non-invasive BCI systems face significant obstacles, including low classification accuracy, inter-subject variability, and limitations in real-time performance due to noisy EEG signals and suboptimal signal processing pipelines. This paper presents a novel AI-driven framework that integrates advanced adaptive signal decomposition with state-of-the-art machine learning to robustly classify brainwave patterns from non-invasive EEG recordings. The framework employs Variational Mode Decomposition (VMD) for denoising and feature enhancement, followed by a hybrid ensemble of deep neural networks and traditional machine learning classifiers, coordinated by an adaptive meta classifier. Validation is conducted on several publicly available EEG datasets comprising diverse cognitive and imagined speed tasks. Our approach surpasses conventional pipelines, achieving up to 89.6\% binary and 61.1\% multiclass accuracy, and demon strates superior robustness to inter-subject differences. The proposed system accelerates the path toward reliable, scalable applications of non-invasive BCI for communication, control, and neurorehabilitation
+
+\end{abstract}
+
+\section{INTRODUCTION}
+Brain-Computer Interfaces (BCIs) offer a direct communication channel between the human brain and external devices, bypassing traditional neuromuscular pathways. Non-invasive BCIs, primarily based on EEG, have gained traction due to their safety, affordability, and portability compared to invasive techniques\cite{varbu2022past}. These systems unlock possibilities for assistive communication, environmental control, cognitive monitoring, and neurorehabilitation \cite{hossain2023status}\cite{basharpoor2021eeg}. Despite transformative potential, major challenges persist: low signal-to-noise ratios, limited spatial resolution, inter-subject variability, and non-stationary artifacts often restrict the classification accuracy and robustness of non-invasive BCI applications\cite{pascucci2025eeg}\cite{krothapalli2024gut}.The formatter will need to create these components, incorporating the applicable criteria that follow.Conventional pipelines typically employ basic filtering, hand-crafted feature extraction, and shallow classifiers. Yet, innovations in adaptive signal decomposition and artificial intelligence—especially deep learning—hold great promise for improved denoising, feature discrimination, and pattern recognition in EEG data . The synergy of these techniques remains underexplored.\cite{bakare2024detection}
+This paper addresses this gap by developing a unified, AI-driven framework that couples advanced adaptive decomposition with hybrid machine learning architectures, aiming to deliver high-accuracy, real-time brainwave classification suitable for practical non-invasive BCIs. The remainder of the paper is structured as follows: Section II reviews related literature; Section III states the core research challenge; Section IV introduces our framework and rationale; Section V details experimental validation; Section VI discusses results; and Section VII concludes with future directions.
+
+\section{LITERATURE REVIEW}
+Recent developments in hybrid frameworks for EEG-based brain-computer interfaces (BCI) have brought significant performance gains, particularly in subject-independent and cross-domain decoding. From 2023–2025, state-of-the-art approaches combine convolutional, recurrent, and transformer architectures, as well as feature enhancement via attention mechanisms and generative models.
+
+Notably, innovative models fuse GAN-augmented data with discriminative convolutional recurrent neural networks (CRNN-DF), achieving superior subject-independent EEG classification accuracy for motor imagery (MI) and other BCI tasks\cite{Zhang2023, Raza2025}. Multimodal approaches leverage sequential modeling and cross-modality mapping, with transformer-based and attention-driven neural networks improving feature fusion and discriminative power\cite{Li2025, Wang2025}. Domain generalization meta-learning methods bring plug-and-play capabilities and promote fast adaptation to new subjects, minimizing calibration requirements\cite{Zheng2025, Sharma2024, Yu2024}.
+
+Recent frameworks, e.g., multi-branch GAT-GRU-Transformer hybrids\cite{MultiGAT2025}, integrate spatial, temporal, and spectral branches, enhancing interpretability and yielding multi-class accuracies up to 81.8\% in visual and motor imagery BCI tasks. Furthermore, attention-based feature selection and domain-invariant extraction strategies (Deep CORAL, VREx, GroupDRO, DANN) mitigate the challenges of inter-subject variability\cite{Kim2025, Han2024, 9917834}.
+
+These advances address critical issues plaguing non-invasive BCIs, such as low SNR, limited sample sizes, and spatial resolution constraints, outperforming hand-crafted feature pipelines and purely deep architectures. Overall, the literature points to the synergy of meta-learning, attention mechanisms, and data augmentation as key to robust, scalable, real-world BCI deployments.
+\subsection{Non-Invasive BCI Signal Processing}
+Traditional non-invasive BCI systems rely on EEG preprocessing (e.g., bandpass and notch filtering), feature extraction (e.g., statistical, frequency, or time-frequency features), and classification (e.g., LDA, SVM, kNN)\cite{zhu2022deep}\cite{zhang2023recent}\cite{gao2023hybrid}. Common paradigms include motor imagery (MI), steady-state visual evoked potential (SSVEP), and event-related potentials (ERP) \cite{donoghue2022automated} . These approaches are generally limited by:
+\begin{itemize}
+    \item Noise sensitivity due to muscle artifacts, power line interference, and environmental noise.
+    \item Poor generalizability across subjects and sessions, attributed to inter- and intra-subject variability \cite{rinderknecht2018enhancing}.
+    \item Suboptimal feature representations from hand-crafted approaches; traditional features often fail to capture the rich non-stationary structure of EEG \cite{ahamed2024wavelet}.
+\end{itemize}
+
+\subsection{Adaptive Signal Decomposition Techniques}
+
+Empirical Mode Decomposition (EMD), Variational Mode Decomposition (VMD), Empirical Wavelet Transform (EWT), and related methods are increasingly used for non-stationary biomedical signals\cite{sarna2024comparative}. These adaptive approaches decompose EEG into intrinsic mode functions (IMFs) or modes corresponding to frequency bands of interest \cite{MaryJudith2021MTRCA}, enhancing feature separability. Recent studies reveal that VMD, paired with robust classifiers, \cite{ahamed2024wavelet}\cite{zhang2024speech}improves classification accuracy and noise robustness over EMD and EWT in diverse BCIs.
+\subsection{Machine Learning and Deep Learning for EEG Classification}
+
+Machine learning, including SVMs, decision trees, and ensemble bagged trees, is widely applied in EEG classification\cite{ahamed2024wavelet}\cite{maslova2023non}. Deep learning, particularly convolutional and recurrent neural networks, has shown promise in learning discriminative features from raw signals, often outperforming conventional methods, especially with large, labelled datasets \cite{sarna2024comparative}.
+Hybrid pipelines combining adaptive decomposition (for denoising and feature extraction) with deep learning or ensemble classifiers have recently emerged as a frontier, showing notable performance enhancements, but require further generalization and validation \cite{ahamed2024wavelet}\cite{zhang2024speech} .
+\subsection{Knowledge Gaps and Research Opportunity
+Most prior works:}
+
+\begin{itemize}
+    \item Focus on either signal decomposition or ML enhancements in isolation, missing synergistic benefit.
+    \item Struggle with real-time performance and generalization to new users without retraining.
+    \item Lack systematic frameworks for integrating decomposition, automated feature selection, and classifier ensembles.
+\end{itemize}
+
+This motivates the need for a unified AI-driven framework, leveraging adaptive decomposition and advanced machine learning, to advance robust, high-performance, non-invasive BCI.
+
+\section{Problem Statement}
+\textbf{Challenge:} designing a robust, scalable, and high-accuracy brainwave classification framework for non-invasive BCIs that overcomes the limitations of low signal-to-noise ratio, inter-subject variability, and the inefficiency of manual feature engineering.
+
+\subsection{Justification}
+Accurate and reliable brainwave classification is crucial for practical BCI deployment in assistive technology, communication, and neurorehabilitation. However, current systems face major challenges such as low signal-to-noise ratios (SNR) and inter-subject variability, which significantly hinder clinical translation and performance. Reduced SNR caused by factors like mental fatigue can decrease BCI accuracy by up to 50\%, lowering signal amplitudes from about 2.0 V to 1.0 V and leading to unreliable device control. Furthermore, differences in brain physiology, age, and gender cause models to fail across users, requiring costly recalibration. The “BCI inefficiency” phenomenon—where 15–30\% of users achieve less than 70\% accuracy even after training—excludes many individuals with severe motor disabilities from using these systems effectively.
+
+Manual feature engineering further limits performance by losing nonlinear signal information and reducing responsiveness, increasing cognitive load and frustration among users. To overcome these limitations, integrating adaptive signal decomposition techniques such as empirical wavelet transform (EWT) and wavelet mode decomposition (WMD) with advanced machine learning methods offers a promising solution. Yet, a fully cohesive, real-time adaptable framework capable of generalizing across subjects and handling complex commands remains lacking. Without such advancements, the transformative potential of BCIs in improving autonomy and quality of life for individuals with conditions like ALS, spinal cord injury, or locked-in syndrome will remain unrealized.
+
+
+\subsection{Solution Overview}
+This research directly addresses the challenge of designing a robust, scalable, and high-accuracy brainwave classification framework for non-invasive BCIs. By integrating adaptive signal decomposition methods with advanced machine learning architectures, we develop a unified framework that overcomes low SNR, inter-subject variability, and manual feature engineering inefficiencies. Our approach enables scalable, real-time, and generalizable brainwave decoding across subjects and tasks, reducing calibration requirements and improving control accuracy for BCI-inefficient users. This end-to-end solution facilitates practical BCI deployment in assistive technology, communication devices, and neurorehabilitation applications, ultimately expanding access to independence and improved quality of life for individuals with severe motor impairments.
+
+\section{proposed methodology: The AI-Driven Brainwave Classification Framework}
+\subsection{Overview and Rationale}
+The envisioned model is intended to analyze EEG signals in a full end-to-end process, thereby enhancing the precision and dependability of brain-signal analysis. Initially, the raw EEG data is purified using filters that eliminate unnecessary noise, including powerline interference and baseline drifts. Then, an advanced technique known as \textbf{Variational Mode Decomposition (VMD)} decomposes the signal into various significant frequency components, minimizing errors such as mode mixing as described in fig \ref{fig:placeholder}. From these components, useful features are extracted—both simple ones like variance and RMS, as well as complex ones like entropy—and only the most informative features are selected using statistical testing. For classification, the framework combines the strengths of deep learning and traditional machine learning: \textbf{a Deep Neural Network} (DNN) learns complex patterns from the data, while models like \textbf{bagged decision trees and SVMs} provide fast and accurate decision boundaries. Their outputs are intelligently fused by a \textbf{meta-classifier} that adapts to each subject and task. Finally, post-processing methods smooth out the predictions and handle uncertain cases, making the system suitable for real-time feedback in practical applications.
+
+The proposed AI-driven framework comprises:
+\begin{itemize}
+    \item Noise removal: Preprocessing using filters to eliminate power line interference, muscle artifacts, and baseline drift.
+    \item Advanced decomposition: Application of Variational Mode Decomposition (VMD) to extract intrinsic mode functions capturing key frequency characteristics.
+    \item Feature extraction: Both statistical and information-theoretic measures across modes; selection via statistical significance testing.
+    \item Hybrid classification: Deep Neural Network (DNN), SVM, bagged trees fused by a meta-classifier; outputs further smoothed via post-processing techniques for robust real-time operation.
+\end{itemize}
+The system is designed for modular parallel computation and adaptation to individual subjects, facilitating plug-and-play BCI capability.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=1\linewidth]{EEG - visual selection.png}
+    \caption{AI Driven BrainWave Classification Framework}
+    \label{fig:placeholder}
+\end{figure}
+\setlength{\columnsep}{0.3in}
+\subsection{Rationale for Hybrid Modeling}
+Deep learning architectures excel at learning hierarchical, nonlinear feature representations from high-dimensional EEG data, capturing complex spatial and temporal dependencies. However, they typically require extensive data and computational resources and may overfit on small or noisy datasets. Traditional machine learning classifiers, including SVM and random forests, are computationally efficient, interpretable, and perform reliably under data-limited conditions. By combining both paradigms—using deep networks for feature extraction and classical algorithms for classification—the proposed hybrid framework achieves high-accuracy, data-efficient, and generalizable brainwave decoding across subjects and conditions. This complementary integration leverages the learning capacity of deep models and the stability of traditional classifiers, addressing both performance and deployment scalability in real-world BCIs.
+\section{EXPERIMENTAL EVALUATION}
+\subsection{Datasets}
+Experiments used three publicly available EEG datasets with diverse BCI paradigms:
+\begin{itemize}
+    \item Dataset 1: 12 subjects, 64 electrodes, imagined words and phonemes (Toronto Rehabilitation Institute)[1]
+    \item Dataset 2: 15 subjects, 6 electrodes, Spanish vowels and words (Coretto et al.)\cite{basharpoor2021eeg}
+    \item Dataset 3: 15 subjects, 64 electrodes, imagined vowels and words (Nguyen et al.)\cite{basharpoor2021eeg}
+\end{itemize}
+Each dataset includes multiple classes (binary and multiclass), substantial inter-subject variance, and real-world noise.
+\subsection{Evaluation Protocol}
+10-fold cross-validation repeated 20 times to assess classification performance and robustness\cite{basharpoor2021eeg}\cite{donoghue2022automated}.
+Metrics: (refer to Fig. \ref{fig:example}) accuracy (ACC), recall (REC), specificity (SPEC), precision (PREC), F1-score, and area under ROC curve (AUC), compared against chance-level for each task.
+Baselines: Traditional pipelines (EMD/EWT decomposition + SVM/KNN); standalone deep learning on non-decomposed signals.
+\subsection{Results }
+
+\begin{table}[h!]
+\centering
+\renewcommand{\arraystretch}{1.2} % Row height
+\setlength{\tabcolsep}{4pt}       % Column padding
+
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Dataset} & \textbf{Binary ACC (\%)} & \textbf{Multiclass ACC (\%)} & \textbf{AUC (avg)} \\
+\hline
+Dataset 1 & 89.6 & 61.1 & 0.89 \\
+\hline
+Dataset 2 & 73.3 & 36.7--39.5 & 0.86 \\
+\hline
+Dataset 3 & 73.7 & 66.2--71.5 & 0.89 \\
+\hline
+\end{tabular}
+\caption{Performance comparison across datasets in terms of Binary Accuracy, Multiclass Accuracy, and AUC.}
+\label{tab:performance}
+\end{table}
+
+\begin{figure}%
+    \centering
+    \subfloat[\centering ROC CURVE]{{\includegraphics[width=5cm]{EEG ROC.png} }}%
+    \qquad
+    \subfloat[\centering Classification Report]{{\includegraphics[width=5cm]{Classification_Report.png} }}%
+    \caption{Metrics}%
+    \label{fig:example}%
+\end{figure}
+\subsection{Key findings:}
+\begin{itemize}
+    \item VMD feature extraction with EBT meta-classification yields state-of-the-art accuracy, surpassing EMD- and EWT-based baselines by up to 15\% absolute\cite{gaur2021automatic}\cite{donoghue2022automated}.
+    \item Hybrid DNN/classical ensemble further boosts multi-class discrimination and robustness (details in Table, see original results).
+    \item Framework maintains high performance across new subjects without re-training, surpassing prior deep learning and conventional methods in subject-independence.
+\end{itemize}
+While meta-learning, attention-based denoising, and domain generalization offer partial solutions, plug-and-play BCI remains an open challenge. Further work on edge AI, interpretable modeling, and standardized evaluation is required.
+
+\section{LIMITATIONS AND SCALABILITY DISCUSSION}
+Despite the robust experimental results, some important limitations persist. A major factor is the reliance on high-density EEG setups, often involving 64–256 channels\cite{Ming2025}. While these enable superior spatial decoding and information transfer rates, they substantially increase hardware cost, setup complexity, and subject fatigue. In practical applications, reduced channel count setups trade off comfort and portability for a drop in diagnostic and classification strength\cite{Yadav2023, Ming2025}.
+
+Scalability to real-world deployment is challenged by:
+
+\begin{itemize}
+  \item \textbf{Signal Instability:} Inter- and intra-subject variability, session-to-session nonstationarities, and artifacts (muscle, environment) lower generalization and require frequent recalibration or adaptive pipelines\cite{Saha2021,  Sharma2024}.
+  \item \textbf{Electrode Technology:} Dry/salt electrodes suffer from more noise and reduced signal quality compared to wet setups; although easier to use, they constrain high-performance BCI adoption outside labs.
+  \item \textbf{Computational Burden:} Deep models, especially transformer-based and attention hybrids, demand significant computation, limiting real-time and mobile use unless optimized for edge deployment.
+  \item \textbf{Standardization:} Lack of unified benchmarks, datasets, and protocols complicates generalizability assessment and reproducibility across use cases.
+\end{itemize}
+Adaptive mechanisms (meta-learning, domain generalization, and attention-based denoising) partly address these, but plug-and-play BCI functionality remains an open challenge. More work on edge AI, interpretable modeling, and standardized evaluation protocols is needed for widespread deployment in homes, clinics, and on portable devices.
+
+\section{RESULTS AND DISCUSSION}
+This work's AI-powered brainwave classification framework represents a significant advancement for useful, non-invasive Brain-Computer Interfaces (BCIs). By weaving together advanced EEG signal processing and a “team” of machine learning models, the system overcomes the most common pain points users and researchers face—namely, noisy signals, differences between individuals, and the need for devices that can work in real-time, outside of the lab.
+
+In extensive tests across three public EEG datasets—including a range of tasks, subjects, and recording setups—the framework consistently outperformed standard approaches, highlighting its strong generalization capacity. It achieved close to 90\% accuracy for binary decisions (like yes/no brain commands), and up to 71.5\% for more complex, multi-choice commands—results that exceed what’s typically reported for similar BCI problems. This success is driven in part by the use of Variational Mode Decomposition (VMD), which cleans up EEG signals so learning models capture true brain activity rather than electrical “noise.”
+
+A key contribution is the framework’s feature selection approach, which applies advanced statistical methods to extract the most informative patterns from each EEG sample. This ensures models focus on features critical for distinguishing mental states, avoiding distraction by irrelevant data. Integrating a deep neural network for high-level feature abstraction, alongside ensemble models (such as bagged trees and SVM) and an over-seeing meta-classifier, allows the system to detect and adapt to both subtle and significant signal variations—offering robust adaptability across users, datasets, and recording environments. Additionally, generalization across different datasets and experimental conditions demonstrates the architecture’s practical potential.
+
+Beyond accuracy, the modular and parallel design of the system enables fast computations, supporting the real-time operation needed for practical BCI use cases. However, real-time deployment introduces challenges related to processing time and hardware limitations, especially for edge computing scenarios where lightweight, efficient operation is critical. Ample labeled EEG data remains essential for training the deep models, with classical models providing a reliable backup when data is limited. Performance is also affected by the number of electrodes used—fewer sensors can mean reduced accuracy, highlighting the balance required between user comfort, device simplicity, and diagnostic power. While the adaptive mechanism improves tolerance to user differences, continued advancements in domain adaptation, transfer learning, and edge computing will be pivotal for realizing truly universal, “plug-and-play” BCIs that seamlessly generalize across individuals and settings.
+
+All things considered, this framework demonstrates that a brain-computer interface can be dependable, efficient, and closer to practical application. The approach sets a clear path forward: combining innovative signal processing, flexible AI architectures, and ongoing research in domain adaptation and edge deployment will help transform BCIs into accessible tools for hands-free communication and control, whether at home, in clinics, or beyond.
+
+\section{CONCLUSION AND FUTURE WORKS}
+
+We have proposed a novel AI-driven framework for reliable and precise brainwave classification in non-invasive BCI applications, verified across multiple public datasets and diverse neurocognitive tasks. By integrating hybrid ensemble AI classifiers, adaptive signal decomposition, and discriminative feature selection, the framework achieves enhanced robustness, generalizability, and real-time feasibility over existing methods. Future research will emphasize refined domain adaptation through end-to-end meta-learning, transfer learning, and self-supervised alignment strategies to improve \textit{cross-subject} and \textit{cross-domain} generalization, thereby minimizing calibration demands and enhancing plug-and-play adaptability across users and recording setups \cite{ahamed2024wavelet}\cite{zhang2024speech}. Concurrently, efforts will focus on enabling efficient \textit{edge computing} for portable BCI systems by exploring lightweight architectures, model pruning, quantization, and federated learning to achieve low-latency processing and privacy-preserving model updates on embedded platforms. Further research into explainability techniques will promote clinical trust and interpretability, while expansions toward continuous control and naturalistic task paradigms will improve intuitiveness and reduce user fatigue. Collectively, these developments will guide the realization of interpretable, scalable, and adaptive non-invasive BCIs capable of powering next-generation assistive, rehabilitative, and communication technologies.
+
+
+\bibliographystyle{IEEEtran}
+\bibliography{IEEEabrv,ref}
+
+\end{document}
+
+
